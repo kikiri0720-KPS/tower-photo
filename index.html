@@ -2117,11 +2117,13 @@ function renderCard(){
         <button class="ghost danger" type="button" id="delTower">${confirmDel===t.d.id?'한 번 더 누르면 삭제됩니다':esc(H_(t))+' 삭제'}</button>
       </div>
       <p class="note">높이·경간을 비워 두면 기본값(회색 숫자)을 씁니다.</p>
+      <div id="sagBox" style="border-top:2px solid var(--line);margin-top:14px;padding-top:10px"></div>
       <div style="border-top:2px solid var(--line);margin-top:14px;padding-top:10px"><span class="lb" style="font-weight:700">🥾 순시</span>
       ${GP?'':`<button class="primary ledger-btn" type="button" data-gcar="1" style="background:#2f6fd6;border-color:#2f6fd6;color:#fff">🚗 차에서 내린 곳부터 순시 시작 → ${NO(esc(t.label))}</button>`+(towers[t.i+1]?`<button class="primary ledger-btn" type="button" data-gstart="1" style="background:#2e7d4f;border-color:#2e7d4f;color:#fff">🥾 ${NO(esc(t.label))}에서 순시 시작 → ${NO(esc(towers[t.i+1].label))}</button>`:'')}
       ${gpsTowerHTML(l,t)}</div>`;
   }
   const q=s=>card.querySelector(s);
+  if(t&&card.querySelector('#sagBox'))sagFill(l,t);   // v21.80: 이도측정 앱 결과
   q('.close').addEventListener('click',()=>{confirmDel=null;if(selT)selectTower(null);else card.hidden=true;});
   // 선로
   card.querySelectorAll('[data-circ]').forEach(b=>b.addEventListener('click',()=>{l.circuits=+b.dataset.circ;l.towers.forEach(d=>{if(+d.cir===l.circuits)delete d.cir;});save();build();}));
@@ -3568,6 +3570,53 @@ function progress(t){
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 
 let toastT=null;
+/* ---------- v21.80 이도측정 앱(SagMeasure) 결과 · 서버 tower3d_sag (supabase_sag.sql) ---------- */
+const T_SAG='tower3d_sag', SAG_CACHE={};
+async function sagRows(l,force){
+  const c=SAG_CACHE[l.id]; if(c&&!force&&Date.now()-c.t<60000)return c;
+  if(!sb)return {t:0,rows:[],err:'서버에 연결되지 않았어요'};
+  try{const {data,error}=await sb.from(T_SAG).select('id,span_from,span_to,span_label,phase,sag,sag_err,span_len,ratio,air_t,weather,worker,survey,memo,measured_at,created_by').eq('line_id',l.id).order('measured_at',{ascending:false}).limit(1000);
+    if(error)throw error; return SAG_CACHE[l.id]={t:Date.now(),rows:data||[]};}
+  catch(e){const m=(e&&e.message)||String(e);
+    return {t:0,rows:[],err:/tower3d_sag|PGRST205|42P01|does not exist/i.test(m+(e&&e.code||''))?'서버에 이도 표가 아직 없어요 · 관리자가 Supabase SQL Editor에서 supabase_sag.sql을 한 번 실행해 주세요':/fetch|network|Load failed/i.test(m)?'인터넷이 안 돼서 이도 기록을 못 불러왔어요':'이도 기록 오류: '+m};}
+}
+function sagSpanHTML(a,b,rows){
+  const A=String(a.label),B=String(b.label);
+  const rs=rows.filter(r=>(String(r.span_from)===A&&String(r.span_to)===B)||(String(r.span_from)===B&&String(r.span_to)===A));
+  const f=v=>v==null||v===''?'':(+v).toFixed(2);
+  let h=`<div style="margin-top:8px"><b style="font-size:14px">경간 ${esc(H_(a))} → ${esc(H_(b))}</b> <span class="note">${rs.length?rs.length+'회 측정':'측정 기록 없음'}</span>`;
+  rs.slice(0,6).forEach((r,k)=>{
+    const same=rs.slice(k+1).find(x=>String(x.phase||'')===String(r.phase||''));
+    const d=same?(+r.sag)-(+same.sag):null;
+    const own=ME&&(isAdmin()||ME.uid===r.created_by);
+    h+=`<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px">
+      <div style="flex:1;min-width:0"><b style="font-size:15px">${f(r.sag)} m</b>${r.sag_err!=null?` <span class="note">±${f(r.sag_err)}</span>`:''}${d!=null?` <span style="color:${Math.abs(d)>=0.3?'var(--danger)':'var(--muted)'}">(전 측정 ${d>=0?'+':''}${d.toFixed(2)})</span>`:''}
+        <br><span class="note">${esc(String(r.measured_at||'').slice(0,10))}${r.phase?' · '+esc(r.phase):''}${r.air_t!=null?' · 기온 '+(+r.air_t).toFixed(0)+'°':''}${r.span_len!=null?' · 경간 '+(+r.span_len).toFixed(0)+'m':''}${r.ratio!=null?' · '+(+r.ratio).toFixed(2)+'%':''}${r.survey!=null?' · 측량기 '+f(r.survey):''}${r.worker?' · '+esc(r.worker):''}</span>
+        ${r.memo?`<br><span class="note">${esc(r.memo)}</span>`:''}</div>
+      ${own?`<button class="ghost" type="button" data-sagdel="${r.id}" style="flex:none;padding:4px 8px;font-size:12px">삭제</button>`:''}</div>`;});
+  if(rs.length>6)h+=`<p class="note" style="margin:4px 0 0">이전 ${rs.length-6}회는 생략</p>`;
+  return h+'</div>';
+}
+async function sagFill(l,t,force){
+  const box=card.querySelector('#sagBox'); if(!box)return;
+  box.innerHTML='<span class="lb" style="font-weight:700">📏 이도 측정 (드론 이도측정 앱)</span><p class="note" style="margin:4px 0 0">불러오는 중…</p>';
+  const res=await sagRows(l,force);
+  const box2=card.querySelector('#sagBox'); if(!box2||!selT||selT.d!==t.d)return;
+  const ts=l.towers, i=ts.indexOf(t.d), prv=ts[i-1], nxt=ts[i+1];
+  let h='<span class="lb" style="font-weight:700">📏 이도 측정 (드론 이도측정 앱)</span>';
+  if(res.err)h+=`<p class="note" style="margin:4px 0 0">${esc(res.err)}</p>`;
+  else{ if(prv)h+=sagSpanHTML(prv,t.d,res.rows); if(nxt)h+=sagSpanHTML(t.d,nxt,res.rows);
+    const free=res.rows.filter(r=>r.span_from==null&&r.span_to==null).length;
+    h+=`<p class="note" style="margin:6px 0 0">이도측정 앱에서 📍 선로·경간을 이 선로로 고르고 저장하면 여기에 쌓여요${free?` · 경간 미지정 ${free}건`:''}.</p>`;}
+  h+='<button class="ghost" type="button" id="sagRe" style="margin-top:6px">↻ 이도 기록 새로고침</button>';
+  box2.innerHTML=h;
+  box2.querySelector('#sagRe').onclick=()=>sagFill(l,t,true);
+  box2.querySelectorAll('[data-sagdel]').forEach(b=>b.onclick=async()=>{
+    if(!confirm('이 이도 측정 기록을 지울까요? (되돌릴 수 없어요)'))return;
+    const {error}=await sb.from(T_SAG).delete().eq('id',+b.dataset.sagdel);
+    if(error){say('삭제 오류: '+error.message);return;}
+    say('이도 기록을 지웠어요'); sagFill(l,t,true);});
+}
 function say(m,stay){const e=gid('toast');e.textContent=m;e.hidden=false;clearTimeout(toastT);if(!stay)toastT=setTimeout(()=>e.hidden=true,2600);else toastT=setTimeout(()=>e.hidden=true,12000);}
 function askYes(msg,okText){return new Promise(res=>{
   const ov=el('div','lg-modal'), bx=el('div','lg-modal-box panel');
