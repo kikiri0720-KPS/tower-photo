@@ -1024,13 +1024,13 @@ const SAT_SRC=()=>[
   {name:'Esri 위성',zMax:18,url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`}];
 // v21.17: 브이월드가 응답이 없으면 한 장만 먼저 시험해 보고 바로 Esri로 넘어감 (10분 동안 기억)
 let VW_BAD=0, VW_OK=false;
-async function satTiles(bb,maxPx,zCap){
+async function satTiles(bb,maxPx,zCap,opt){
   let last=null;
   for(const s of SAT_SRC()){
     if(s.vw&&Date.now()-VW_BAD<600000)continue;
     try{const z=pickZoom(bb,maxPx,Math.min(zCap,s.zMax));
       if(s.vw&&!VW_OK){const x=Math.floor(mX((bb.w+bb.e)/2,z)/256),y=Math.floor(mY((bb.n+bb.s)/2,z)/256);await loadImg(s.url(z,x,y),5000);VW_OK=true;}
-      const r=await tilesToCanvas(bb,z,s.url,maxPx);
+      const r=await tilesToCanvas(bb,z,s.url,maxPx,opt&&Object.assign({},opt,{src:s.name}));
       const all=(r.w/256)*(r.h/256); if(r.miss>all*.3)throw new Error(s.name+' 사진이 많이 빠짐');
       r.src=s.name; return r;}
     catch(e){last=e;if(s.vw){VW_BAD=Date.now();VW_OK=false;}}
@@ -1064,19 +1064,27 @@ function loadImg(src,ms){
   if(IMGC.size>900)IMGC.delete(IMGC.keys().next().value);
   return p;
 }
-async function tilesToCanvas(bb,z,url,maxPx){
+// v21.81: 지도 조각을 다 받을 때까지 기다리지 않고, 화면 가운데 조각부터 받는 대로 바로 그림
+//   opt.seed: 먼저 깔아 둘 흐린 사진(이미 받은 것) · opt.start(r): 빈 그림판이 준비되면 바로 화면에 · opt.tile(): 조각 하나 그릴 때마다
+async function tilesToCanvas(bb,z,url,maxPx,opt){
+  opt=opt||{};
   const x0=mX(bb.w,z),x1=mX(bb.e,z),y0=mY(bb.n,z),y1=mY(bb.s,z);
   const tx0=Math.floor(x0/256),tx1=Math.floor(x1/256),ty0=Math.floor(y0/256),ty1=Math.floor(y1/256);
   const cv=document.createElement('canvas');cv.width=(tx1-tx0+1)*256;cv.height=(ty1-ty0+1)*256;
   if(cv.width>maxPx||cv.height>maxPx)throw new Error('범위가 너무 넓어요');
-  const ctx=cv.getContext('2d',{willReadFrequently:true}),jobs=[];let ok=0;
+  // 표고(숫자를 읽어야 하는 것)만 읽기 전용 그림판 — 사진은 보통 그림판이 화면에 더 빨리 올라감
+  const ctx=cv.getContext('2d',opt.read?{willReadFrequently:true}:undefined),jobs=[];let ok=0;
+  const px0=tx0*256,py0=ty0*256;
+  if(opt.seed&&opt.seed.cv){const S=opt.seed,k=2**(z-S.z);try{ctx.imageSmoothingQuality='high';ctx.drawImage(S.cv,S.px0*k-px0,S.py0*k-py0,S.w*k,S.h*k);}catch(e){}}
   for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)jobs.push([tx,ty]);
-  // v21.17: 8장씩 끊어 받던 것을 12장씩 쉬지 않고 이어서 받음 (늦은 조각이 다음 묶음을 막지 않게)
+  const mx=(x0+x1)/512-.5,my=(y0+y1)/512-.5; jobs.sort((a,b)=>Math.hypot(a[0]-mx,a[1]-my)-Math.hypot(b[0]-mx,b[1]-my));
+  const R={cv,ctx,z,px0,py0,w:cv.width,h:cv.height,miss:0,src:opt.src};
+  if(opt.start)try{opt.start(R);}catch(e){}
   let next=0;
-  const worker=async()=>{while(next<jobs.length){const [tx,ty]=jobs[next++];try{const im=await loadImg(url(z,tx,ty));ctx.drawImage(im,(tx-tx0)*256,(ty-ty0)*256);ok++;}catch(e){}}};
-  await Promise.all(Array.from({length:Math.min(12,jobs.length)},worker));
+  const worker=async()=>{while(next<jobs.length){const [tx,ty]=jobs[next++];try{const im=await loadImg(url(z,tx,ty));ctx.drawImage(im,(tx-tx0)*256,(ty-ty0)*256);ok++;if(opt.tile)opt.tile();}catch(e){}}};
+  await Promise.all(Array.from({length:Math.min(16,jobs.length)},worker));
   if(!ok)throw new Error('지도 타일을 하나도 받지 못했어요');
-  return {cv,ctx,z,px0:tx0*256,py0:ty0*256,w:cv.width,h:cv.height,miss:jobs.length-ok};
+  R.miss=jobs.length-ok; return R;
 }
 function pickZoom(bb,maxPx,zMax){for(let z=zMax;z>=8;z--){const w=(Math.floor(mX(bb.e,z)/256)-Math.floor(mX(bb.w,z)/256)+1)*256,h=(Math.floor(mY(bb.s,z)/256)-Math.floor(mY(bb.n,z)/256)+1)*256;if(w<=maxPx&&h<=maxPx)return z;}return 8;}
 async function realLoad(lineId,key,bb){
@@ -1089,7 +1097,7 @@ async function realLoad(lineId,key,bb){
     if(!ALL&&cur().id===lineId){build();if(!card.hidden&&!selT&&!addMode&&!backupMode)renderCard();}};
   const demP=(async()=>{try{
     const z=pickZoom(bb,3072,13);
-    const t=await tilesToCanvas(bb,z,(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,3072);
+    const t=await tilesToCanvas(bb,z,(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,3072,{read:true});
     const d=t.ctx.getImageData(0,0,t.w,t.h).data,arr=new Float32Array(t.w*t.h);
     // v19.1: 못 받은 타일(투명)은 -32768m 구덩이가 되므로 빈칸으로 두고, 나머지 값의 가운데 값으로 채움
     const ok=[];
@@ -1177,7 +1185,7 @@ function camPatchTick(){
   const cs=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>toLL(cx+a*r,cz+b*r));
   const bb={n:Math.max(...cs.map(c=>c[0])),s:Math.min(...cs.map(c=>c[0])),e:Math.max(...cs.map(c=>c[1])),w:Math.min(...cs.map(c=>c[1]))};
   const mk=S=>{
-    if(world!==w0)return;
+    if(world!==w0)return null;
     const tex=new T.CanvasTexture(S.cv);tex.anisotropy=renderer.capabilities.getMaxAnisotropy();
     const n=r>1800?128:96, g=new T.PlaneGeometry(2*r,2*r,n,n); g.rotateX(-Math.PI/2);
     const P=g.attributes.position, uv=g.attributes.uv;
@@ -1186,13 +1194,18 @@ function camPatchTick(){
     P.needsUpdate=true;uv.needsUpdate=true;g.computeVertexNormals();
     camPatchDrop();
     const m=new T.Mesh(g,new T.MeshLambertMaterial({map:tex,polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-2}));
-    w0.add(m); w0.userData.camPatch=m; CP.cx=cx; CP.cz=cz; CP.r=r;
+    w0.add(m); w0.userData.camPatch=m; CP.cx=cx; CP.cz=cz; CP.r=r; CP.S=S;
+    return tex;
   };
+  // v21.81: 이미 보이는 사진이 새 범위를 덮고 있으면(조금 확대·이동) 흐린 단계를 건너뛰고 그 사진을 밑그림으로 깖
+  const old=have&&CP.S, covers=old&&Math.hypot(cx-CP.cx,cz-CP.cz)+r<=CP.r*1.02;
+  const fineOpt=seed=>{let tex=null,upT=0,pend=false;
+    const up=()=>{pend=false;upT=performance.now();if(tex){tex.needsUpdate=true;kick();}};
+    return {seed,start:S=>{tex=mk(S);},tile:()=>{if(pend)return;const w=Math.max(0,350-(performance.now()-upT));pend=true;setTimeout(up,w);}};};
   CP.busy=true; CP.fine=false;
-  // 1단계: 조각 수가 적은 흐린 사진을 먼저 빨리 → 2단계: 선명한 사진으로 바꿈
-  satTiles(bb,1024,19).then(mk).catch(()=>{})
-    .then(()=>satTiles(bb,LOWMEM?(r>1500?2048:1536):(r>1500?3072:2048),19)).then(S=>{mk(S);CP.fine=true;}).catch(()=>{})
-    .finally(()=>{CP.busy=false;});
+  const fine=seed=>satTiles(bb,LOWMEM?(r>1500?2048:1536):(r>1500?3072:2048),19,fineOpt(seed)).then(S=>{if(world!==w0)return;CP.S=S;const m=w0.userData.camPatch;if(m&&m.material.map){m.material.map.needsUpdate=true;kick();}CP.fine=true;});
+  (covers?fine(old):satTiles(bb,768,19).then(S=>{mk(S);return fine(S);}))
+    .catch(()=>{}).finally(()=>{CP.busy=false;});
 }
 setInterval(camPatchTick,300);
 
@@ -3324,7 +3337,7 @@ const ELV=new Map();
 async function elevInfo(lat,lng){
   const z=15, m=330, kx=111320*Math.cos(lat*Math.PI/180), kz=110574;
   const bb={n:lat+m/kz,s:lat-m/kz,e:lng+m/kx,w:lng-m/kx};
-  const t=await tilesToCanvas(bb,z,(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,1024);
+  const t=await tilesToCanvas(bb,z,(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,1024,{read:true});
   const W=t.w,H=t.h,D=t.ctx.getImageData(0,0,W,H).data;
   const hp=(i,j)=>{i=Math.max(0,Math.min(W-1,i));j=Math.max(0,Math.min(H-1,j));const o=(j*W+i)*4;return D[o+3]<250?NaN:D[o]*256+D[o+1]+D[o+2]/256-32768;};
   const X=mX(lng,z)-t.px0, Y=mY(lat,z)-t.py0, i=Math.floor(X), j=Math.floor(Y), u=X-i, v=Y-j;
