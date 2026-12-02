@@ -21,4 +21,21 @@ t = open(g, encoding='utf-8').read()
 t = re.sub(r'versionCode \d+', 'versionCode %s' % build, t, 1)
 t = re.sub(r'versionName "[^"]*"', 'versionName "1.0.%s"' % build, t, 1)
 open(g, 'w', encoding='utf-8').write(t)
+# 앱을 켤 때마다 서버의 최신 화면을 받음 (휴대폰에 남은 옛 화면을 쓰지 않음)
+import glob
+for f in glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True):
+    pkg = open(f, encoding='utf-8').read().split(';')[0]
+    open(f, 'w', encoding='utf-8').write(pkg + """;
+import android.os.Bundle;
+import android.webkit.WebSettings;
+import com.getcapacitor.BridgeActivity;
+public class MainActivity extends BridgeActivity {
+  @Override
+  public void onCreate(Bundle savedInstanceState) {
+    super.onCreate(savedInstanceState);
+    try { getBridge().getWebView().clearCache(true); getBridge().getWebView().getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE); } catch (Exception e) {}
+  }
+}
+""")
+    print('MainActivity no-cache:', f)
 print('patched; versionCode', build)
