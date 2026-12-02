@@ -20,6 +20,10 @@ input[type=text],input[type=date],select{width:100%;font-size:16px;padding:10px;
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font-size:13px;cursor:pointer}
 .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.chip.ck::before{content:'☐ ';}.chip.ck.on::before{content:'☑ ';}
+.chip .del{margin-left:6px;opacity:.6}
+.chip.add{border-style:dashed;color:var(--acc)}
+.chips.sc{max-height:168px;overflow:auto;padding:2px}
 .btn{border:0;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:600;cursor:pointer;background:#e5e7eb;color:var(--ink)}
 .btn.p{background:var(--acc);color:#fff}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>.btn{flex:1}
@@ -58,19 +62,20 @@ table.sj tr.lb td{height:6.8mm}
 </style>
 </head>
 <body>
-<header><a href="./">← 3D 기별관리</a><h1>📄 사진대지</h1></header>
+<header><a href="./" id="back">← 3D 기별관리</a><h1>📄 사진대지</h1></header>
 <main>
   <section class="box">
     <h2>1. 작업 정보</h2>
-    <label class="f" for="fLine">선로명</label>
-    <input type="text" id="fLine" list="dlLine" placeholder="예: 154kV 서창-산막T/L" autocomplete="off">
+    <label class="f" for="fLine">선로명 (눌러서 고르기 · 없으면 직접 적기)</label>
+    <div class="chips sc" id="lineChips"></div>
+    <input type="text" id="fLine" list="dlLine" placeholder="예: 154kV 서창-산막T/L" autocomplete="off" style="margin-top:8px">
     <datalist id="dlLine"></datalist>
     <label class="f" for="fDate">일시</label>
     <input type="date" id="fDate">
-    <label class="f" for="fJob">작업내역 (사진마다 '내용' 칸에 들어가요)</label>
-    <input type="text" id="fJob" list="dlJob" placeholder="예: 정밀점검" autocomplete="off">
-    <datalist id="dlJob"></datalist>
+    <label class="f" for="fJob">작업내용 (여러 개 체크 가능 · 사진마다 '내용' 칸에 들어가요)</label>
     <div class="chips" id="jobChips"></div>
+    <input type="text" id="fJob" list="dlJob" placeholder="체크하거나 직접 적기 (예: 정밀점검)" autocomplete="off" style="margin-top:8px">
+    <datalist id="dlJob"></datalist>
   </section>
 
   <section class="box">
@@ -120,14 +125,24 @@ function lineNames(){
 const recent=k=>{try{return JSON.parse(lsGet(k)||'[]')}catch(e){return[]}};
 const pushRecent=(k,v)=>{v=String(v||'').trim();if(!v)return;const a=recent(k).filter(x=>x!==v);a.unshift(v);lsSet(k,JSON.stringify(a.slice(0,12)));};
 const JOBS=['정밀점검','정기순시','애자교체','애자세척','댐퍼 교체','지장수목 벌채','열화상 점검','도장','접지저항 측정','철탑 보수','까치집 제거'];
+const myJobs=()=>recent('sj-myjobs');
+const jobList=()=>[...new Set([...JOBS,...myJobs()])];
+const selJobs=()=>$('fJob').value.split(/\s*,\s*/).map(x=>x.trim()).filter(Boolean);
 function fillLists(){
-  const L=[...new Set([...recent('sj-lines'),...lineNames()])];
+  const L=[...new Set([...lineNames(),...recent('sj-lines')])];
   $('dlLine').innerHTML=L.map(x=>`<option value="${esc(x)}">`).join('');
-  const J=[...new Set([...recent('sj-jobs'),...JOBS])];
+  $('lineChips').innerHTML=L.map(x=>`<button type="button" class="chip" data-l="${esc(x)}">${esc(x)}</button>`).join('')||'<span class="note">3D 기별관리에 선로가 없으면 아래에 직접 적어 주세요</span>';
+  const J=[...new Set([...recent('sj-jobs'),...jobList()])];
   $('dlJob').innerHTML=J.map(x=>`<option value="${esc(x)}">`).join('');
-  $('jobChips').innerHTML=J.slice(0,8).map(x=>`<button type="button" class="chip" data-j="${esc(x)}">${esc(x)}</button>`).join('');
+  const mine=new Set(myJobs());
+  $('jobChips').innerHTML=jobList().map(x=>`<button type="button" class="chip ck" data-j="${esc(x)}">${esc(x)}${mine.has(x)?'<span class="del" data-del="1" aria-label="항목 지우기">×</span>':''}</button>`).join('')+
+    '<button type="button" class="chip add" id="jobAdd">+ 항목 추가</button>';
 }
-
+function markChips(){
+  const L=$('fLine').value.trim(), S=new Set(selJobs());
+  [...$('lineChips').querySelectorAll('.chip')].forEach(c=>c.classList.toggle('on',c.dataset.l===L));
+  [...$('jobChips').querySelectorAll('.chip.ck')].forEach(c=>c.classList.toggle('on',S.has(c.dataset.j)));
+}
 /* ---- 쓰던 것 저장 (IndexedDB: 사진 포함) ---- */
 let db=null;
 const idb=()=>db?Promise.resolve(db):new Promise((res,rej)=>{const r=indexedDB.open('sajindae',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{db=r.result;res(db)};r.onerror=()=>rej(r.error);});
@@ -170,7 +185,7 @@ function render(){
     <div class="im" style="background-image:url(${p.url})"><span class="n">${i+1}</span><button class="x" type="button" data-a="del" aria-label="${i+1}번 사진 빼기">×</button></div>
     <div class="b"><input type="text" data-a="txt" value="${esc(p.txt!=null?p.txt:'')}" placeholder="${esc(txtOf({...p,txt:null})||'내용')}" aria-label="${i+1}번 내용">
     <div class="mv"><button type="button" data-a="up" aria-label="앞으로">◀</button>${['전','중','후'].map(t=>`<button type="button" data-a="tag" data-t="${t}" class="${p.tag===t?'on':''}">${t}</button>`).join('')}<button type="button" data-a="dn" aria-label="뒤로">▶</button></div></div></div>`).join('');
-  [...$('jobChips').children].forEach(c=>c.classList.toggle('on',c.dataset.j===$('fJob').value.trim()));
+  markChips();
   preview();
 }
 function pagesHTML(){
@@ -212,7 +227,17 @@ $('ph').addEventListener('click',e=>{
   render();saveSoon();
 });
 $('ph').addEventListener('input',e=>{const t=e.target;if(t.dataset.a!=='txt')return;P[+t.closest('.pc').dataset.i].txt=t.value;preview();saveSoon();});
-$('jobChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;$('fJob').value=c.dataset.j;render();saveSoon();});
+$('lineChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;$('fLine').value=c.dataset.l;render();saveSoon();});
+$('jobChips').addEventListener('click',e=>{
+  const c=e.target.closest('.chip');if(!c)return;
+  if(c.id==='jobAdd'){const v=(prompt('추가할 작업내용 (예: 스페이서 교체)')||'').replace(/,/g,' ').trim();if(!v)return;
+    const m=myJobs().filter(x=>x!==v);m.push(v);lsSet('sj-myjobs',JSON.stringify(m));fillLists();
+    const S=selJobs();if(!S.includes(v))S.push(v);$('fJob').value=S.join(', ');render();saveSoon();return;}
+  const j=c.dataset.j;
+  if(e.target.dataset.del){if(!confirm("'"+j+"' 항목을 목록에서 지울까요?"))return;lsSet('sj-myjobs',JSON.stringify(myJobs().filter(x=>x!==j)));fillLists();render();return;}
+  // 체크한 순서대로 "정밀점검, 애자교체"처럼 이어 붙임 (목록에 없는 직접 적은 글은 그대로 둠)
+  const S=selJobs(),i=S.indexOf(j);if(i>=0)S.splice(i,1);else S.push(j);
+  $('fJob').value=S.join(', ');render();saveSoon();});
 ['fLine','fDate','fJob','fFit'].forEach(id=>$(id).addEventListener('input',()=>{render();saveSoon();}));
 $('bCam').onclick=()=>$('iCam').click(); $('bGal').onclick=()=>$('iGal').click();
 $('iCam').onchange=e=>{addFiles(e.target.files);e.target.value='';};
@@ -308,6 +333,18 @@ const safe=s=>String(s).replace(/[\\/:*?"<>|]+/g,'_').replace(/\s+/g,' ').trim()
 function fileName(){const d=($('fDate').value||today()).replace(/-/g,'');return safe(`사진대지_${$('fLine').value.trim()||'선로'}_${$('fJob').value.trim()||'작업'}_${d}`)+'.docx';}
 async function deliver(blob,fn){
   if(!isApp){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);say('📄 내려받았어요 · '+fn);return;}
+  // 사진대지 앱(APK): 휴대폰 Documents/사진대지 폴더에 저장 → 카톡·메일 등으로 보낼 수 있게 공유 창
+  const CP=window.Capacitor&&window.Capacitor.Plugins, FS=CP&&CP.Filesystem, SH=CP&&CP.Share;
+  if(FS){
+    try{
+      const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob);});
+      let saved='';
+      try{await FS.writeFile({path:'사진대지/'+fn,data:b64,directory:'DOCUMENTS',recursive:true});saved='내 파일 › Documents › 사진대지';}catch(e){}
+      const w=await FS.writeFile({path:fn,data:b64,directory:'CACHE'});
+      if(SH){try{await SH.share({title:fn,files:[w.uri],dialogTitle:'사진대지 보내기'});}catch(e){}}
+      say(saved?'📄 저장했어요 · '+saved:'📄 파일을 만들었어요',true);return;
+    }catch(e){/* 아래 방법으로 */}
+  }
   // 철탑3D 앱 안에서는 바로 내려받기가 안 돼서: 공유하기 → 안 되면 서버에 잠깐 올려 브라우저로 내려받음
   try{const f=new File([blob],fn,{type:blob.type});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:fn});say('📄 보냈어요');return;}}
   catch(e){if(e&&e.name==='AbortError')return;}
@@ -339,6 +376,9 @@ $('bPdf').onclick=()=>{
 /* ---- 시작 ---- */
 const today=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;};
 (async()=>{
+  // 사진대지 전용 앱(?app=sajin)에서는 3D로 가는 링크를 숨김
+  if(/[?&]app=sajin/.test(location.search))try{sessionStorage.setItem('sj-app','1');}catch(e){}
+  try{if(sessionStorage.getItem('sj-app'))$('back').hidden=true;}catch(e){}
   fillLists();
   const q=new URLSearchParams(location.search), d=await dbGet('draft');
   if(d){$('fLine').value=d.line||'';$('fDate').value=d.date||today();$('fJob').value=d.job||'';$('fFit').checked=!!d.fit;
