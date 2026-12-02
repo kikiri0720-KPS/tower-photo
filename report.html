@@ -24,6 +24,8 @@ input[type=text],input[type=date],select{width:100%;font-size:16px;padding:10px;
 .chip .del{margin-left:6px;opacity:.6}
 .chip.add{border-style:dashed;color:var(--acc)}
 .chips.sc{max-height:168px;overflow:auto;padding:2px}
+.lineOut{margin-top:8px;padding:10px;border-radius:10px;background:#eff6ff;color:#1e3a8a;font-weight:700;font-size:16px}
+.lineOut:empty{display:none}
 .btn{border:0;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:600;cursor:pointer;background:#e5e7eb;color:var(--ink)}
 .btn.p{background:var(--acc);color:#fff}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>.btn{flex:1}
@@ -66,10 +68,12 @@ table.sj tr.lb td{height:6.8mm}
 <main>
   <section class="box">
     <h2>1. 작업 정보</h2>
-    <label class="f" for="fLine">선로명 (눌러서 고르기 · 없으면 직접 적기)</label>
+    <label class="f">전압</label>
+    <div class="chips" id="kvChips"></div>
+    <label class="f">선로명 (T/L은 자동으로 붙어요)</label>
     <div class="chips sc" id="lineChips"></div>
-    <input type="text" id="fLine" list="dlLine" placeholder="예: 154kV 서창-산막T/L" autocomplete="off" style="margin-top:8px">
-    <datalist id="dlLine"></datalist>
+    <div class="lineOut" id="lineOut"></div>
+    <input type="hidden" id="fLine">
     <label class="f" for="fDate">일시</label>
     <input type="date" id="fDate">
     <label class="f" for="fJob">작업내용 (여러 개 체크 가능 · 사진마다 '내용' 칸에 들어가요)</label>
@@ -128,10 +132,31 @@ const JOBS=['정밀점검','정기순시','애자교체','애자세척','댐퍼 
 const myJobs=()=>recent('sj-myjobs');
 const jobList=()=>[...new Set([...JOBS,...myJobs()])];
 const selJobs=()=>$('fJob').value.split(/\s*,\s*/).map(x=>x.trim()).filter(Boolean);
+/* 전압 → 선로 이름만 고르면 "154kV 서창-산막T/L"로 자동 완성 */
+const KVS=['765','345','154'];
+let KV='154', srvLines=[];
+try{srvLines=JSON.parse(lsGet('sj-srvlines')||'[]');}catch(e){}
+const splitLine=v=>{const m=/^\s*(\d+)\s*kV\s*(.*?)\s*(T\s*\/\s*L)?\s*$/i.exec(v||'');return m?{kv:m[1],name:m[2]}:null;};
+const fullLine=(kv,name)=>kv+'kV '+stripTL(name)+'T/L';
+function lineChoices(kv){   // [이름(T/L 뺀 것)]
+  const all=[];
+  try{const c=JSON.parse(lsGet('tower3d-open-cache')||'null');(c&&c.lines||[]).forEach(l=>{if(l&&l.name&&String(l.kv)===kv)all.push(stripTL(l.name));});}catch(e){}
+  srvLines.forEach(l=>{if(String(l.kv)===kv&&l.name)all.push(stripTL(l.name));});
+  recent('sj-lines').forEach(v=>{const q=splitLine(v);if(q&&q.kv===kv&&q.name)all.push(stripTL(q.name));});
+  return [...new Set(all)].sort((a,b)=>a.localeCompare(b,'ko'));
+}
+async function loadSrvLines(){   // 3D 기별관리 서버의 선로 이름(가볍게 이름·전압만)
+  try{
+    const sb=window.supabase&&window.supabase.createClient('https://cyctshvdqhgdglkdehba.supabase.co','sb_publishable_AyUXHnUPDy26XSHCINLZJg_h9EKL6Dx',{auth:{persistSession:false}});
+    if(!sb)return;const {data,error}=await sb.from('tower3d_lines').select('id,kv:data->>kv,name:data->>name');
+    if(error||!data)return; srvLines=data.filter(r=>r.name).map(r=>({kv:String(r.kv||''),name:r.name}));
+    lsSet('sj-srvlines',JSON.stringify(srvLines)); fillLists(); markChips();
+  }catch(e){}
+}
 function fillLists(){
-  const L=[...new Set([...lineNames(),...recent('sj-lines')])];
-  $('dlLine').innerHTML=L.map(x=>`<option value="${esc(x)}">`).join('');
-  $('lineChips').innerHTML=L.map(x=>`<button type="button" class="chip" data-l="${esc(x)}">${esc(x)}</button>`).join('')||'<span class="note">3D 기별관리에 선로가 없으면 아래에 직접 적어 주세요</span>';
+  $('kvChips').innerHTML=KVS.map(k=>`<button type="button" class="chip" data-kv="${k}">${k}kV</button>`).join('');
+  const L=lineChoices(KV);
+  $('lineChips').innerHTML=L.map(x=>`<button type="button" class="chip" data-l="${esc(x)}">${esc(x)}</button>`).join('')+'<button type="button" class="chip add" id="lineAdd">+ 선로 추가</button>';
   const J=[...new Set([...recent('sj-jobs'),...jobList()])];
   $('dlJob').innerHTML=J.map(x=>`<option value="${esc(x)}">`).join('');
   const mine=new Set(myJobs());
@@ -139,8 +164,10 @@ function fillLists(){
     '<button type="button" class="chip add" id="jobAdd">+ 항목 추가</button>';
 }
 function markChips(){
-  const L=$('fLine').value.trim(), S=new Set(selJobs());
-  [...$('lineChips').querySelectorAll('.chip')].forEach(c=>c.classList.toggle('on',c.dataset.l===L));
+  const q=splitLine($('fLine').value), S=new Set(selJobs());
+  [...$('kvChips').querySelectorAll('.chip')].forEach(c=>c.classList.toggle('on',c.dataset.kv===KV));
+  [...$('lineChips').querySelectorAll('.chip')].forEach(c=>c.classList.toggle('on',!!q&&q.kv===KV&&stripTL(q.name)===c.dataset.l));
+  $('lineOut').textContent=$('fLine').value?'선로명 : '+$('fLine').value:'';
   [...$('jobChips').querySelectorAll('.chip.ck')].forEach(c=>c.classList.toggle('on',S.has(c.dataset.j)));
 }
 /* ---- 쓰던 것 저장 (IndexedDB: 사진 포함) ---- */
@@ -227,7 +254,12 @@ $('ph').addEventListener('click',e=>{
   render();saveSoon();
 });
 $('ph').addEventListener('input',e=>{const t=e.target;if(t.dataset.a!=='txt')return;P[+t.closest('.pc').dataset.i].txt=t.value;preview();saveSoon();});
-$('lineChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;$('fLine').value=c.dataset.l;render();saveSoon();});
+$('kvChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;KV=c.dataset.kv;lsSet('sj-kv',KV);
+  const q=splitLine($('fLine').value);if(q&&q.kv!==KV)$('fLine').value='';fillLists();render();saveSoon();});
+$('lineChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;
+  if(c.id==='lineAdd'){const v=stripTL((prompt(KV+'kV 선로 이름 (T/L은 빼고, 예: 서창-산막)')||'').replace(/^\s*\d+\s*kV\s*/i,'')).trim();if(!v)return;
+    $('fLine').value=fullLine(KV,v);pushRecent('sj-lines',$('fLine').value);fillLists();render();saveSoon();return;}
+  $('fLine').value=fullLine(KV,c.dataset.l);render();saveSoon();});
 $('jobChips').addEventListener('click',e=>{
   const c=e.target.closest('.chip');if(!c)return;
   if(c.id==='jobAdd'){const v=(prompt('추가할 작업내용 (예: 스페이서 교체)')||'').replace(/,/g,' ').trim();if(!v)return;
@@ -238,7 +270,7 @@ $('jobChips').addEventListener('click',e=>{
   // 체크한 순서대로 "정밀점검, 애자교체"처럼 이어 붙임 (목록에 없는 직접 적은 글은 그대로 둠)
   const S=selJobs(),i=S.indexOf(j);if(i>=0)S.splice(i,1);else S.push(j);
   $('fJob').value=S.join(', ');render();saveSoon();});
-['fLine','fDate','fJob','fFit'].forEach(id=>$(id).addEventListener('input',()=>{render();saveSoon();}));
+['fDate','fJob','fFit'].forEach(id=>$(id).addEventListener('input',()=>{render();saveSoon();}));
 $('bCam').onclick=()=>$('iCam').click(); $('bGal').onclick=()=>$('iGal').click();
 $('iCam').onchange=e=>{addFiles(e.target.files);e.target.value='';};
 $('iGal').onchange=e=>{addFiles(e.target.files);e.target.value='';};
@@ -329,6 +361,7 @@ async function buildDocx(){
     {name:'word/_rels/document.xml.rels',data:enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'+rels.join('')+'</Relationships>')});
   return zipStore(files);
 }
+const folderName=()=>safe(selJobs().join('_')||'기타작업')||'기타작업';
 const safe=s=>String(s).replace(/[\\/:*?"<>|]+/g,'_').replace(/\s+/g,' ').trim();
 function fileName(){const d=($('fDate').value||today()).replace(/-/g,'');return safe(`사진대지_${$('fLine').value.trim()||'선로'}_${$('fJob').value.trim()||'작업'}_${d}`)+'.docx';}
 async function deliver(blob,fn){
@@ -338,8 +371,10 @@ async function deliver(blob,fn){
   if(FS){
     try{
       const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob);});
-      let saved='';
-      try{await FS.writeFile({path:'사진대지/'+fn,data:b64,directory:'DOCUMENTS',recursive:true});saved='내 파일 › Documents › 사진대지';}catch(e){}
+      // 다운로드 폴더 안에 작업(공정)별 폴더를 만들어 넣음: Download/정밀점검/사진대지_….docx
+      const dir=folderName(); let saved='';
+      try{await FS.writeFile({path:'Download/'+dir+'/'+fn,data:b64,directory:'EXTERNAL_STORAGE',recursive:true});saved='내 파일 › 다운로드 › '+dir;}catch(e){}
+      if(!saved)try{await FS.writeFile({path:'사진대지/'+dir+'/'+fn,data:b64,directory:'DOCUMENTS',recursive:true});saved='내 파일 › Documents › 사진대지 › '+dir;}catch(e){}
       const w=await FS.writeFile({path:fn,data:b64,directory:'CACHE'});
       if(SH){try{await SH.share({title:fn,files:[w.uri],dialogTitle:'사진대지 보내기'});}catch(e){}}
       say(saved?'📄 저장했어요 · '+saved:'📄 파일을 만들었어요',true);return;
@@ -359,7 +394,7 @@ async function deliver(blob,fn){
 }
 function check(){
   if(!P.length){say('사진을 먼저 넣어 주세요');return false;}
-  if(!$('fLine').value.trim()){say('선로명을 적어 주세요');$('fLine').focus();return false;}
+  if(!$('fLine').value.trim()){say('전압과 선로명을 골라 주세요');return false;}
   pushRecent('sj-lines',$('fLine').value);pushRecent('sj-jobs',$('fJob').value);return true;
 }
 $('bDoc').onclick=async()=>{
@@ -386,7 +421,8 @@ const today=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.g
   else $('fDate').value=today();
   if(q.get('line')&&!P.length)$('fLine').value=q.get('line');
   if(!$('fLine').value)$('fLine').value=recent('sj-lines')[0]||'';
-  render();
+  {const q=splitLine($('fLine').value);KV=q?q.kv:(lsGet('sj-kv')||'154');if(!KVS.includes(KV))KVS.push(KV);}
+  fillLists();render();loadSrvLines();
 })();
 </script>
 </body>
