@@ -1,4 +1,4 @@
-const C="tower-v60", TC="tiles-v1", LC="libs-v1";
+const C="tower-v61", TC="tiles-v1", LC="libs-v1";
 // v21.17: 항공사진·표고 지도 조각은 휴대폰에 저장해 두고 다음부터 바로 꺼내 씀 (최대 약 4000장)
 const TILE=/^https:\/\/(api\.vworld\.kr\/req\/wmts\/|server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/|s3\.amazonaws\.com\/elevation-tiles-prod\/)/;
 // v21.23: 3D·서버 연결 프로그램(버전 고정)은 휴대폰에 저장 → 전화가 안 터져도 앱이 열림
@@ -10,7 +10,7 @@ const CORE=["https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",
 let puts=0;
 async function trim(c){const k=await c.keys();if(k.length>4000)await Promise.all(k.slice(0,k.length-3500).map(r=>c.delete(r)));}
 // v21.53: 새 버전을 받을 때 앱 화면(index.html)도 바로 휴대폰에 저장 → 버전이 바뀐 직후에도 인터넷 없이 열림
-const SHELL=["./","./index.html","./manifest.webmanifest","./icon-192.png","./icon-512.png"];
+const SHELL=["./","./index.html","./manifest.webmanifest","./icon-192.png","./icon-512.png","./report.html"];
 self.addEventListener("install",e=>{self.skipWaiting();e.waitUntil(Promise.all([
   caches.open(LC).then(c=>Promise.all(CORE.map(u=>c.match(u).then(h=>h||fetch(u,{mode:"cors"}).then(r=>{if(r.ok)return c.put(u,r);}).catch(()=>{}))))),
   caches.open(C).then(c=>Promise.all(SHELL.map(u=>fetch(u,{cache:"no-cache"}).then(r=>{if(r.ok)return c.put(u,r);}).catch(()=>{}))))]))});
