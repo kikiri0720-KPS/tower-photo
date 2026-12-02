@@ -410,6 +410,13 @@ $('bPdf').onclick=()=>{
 
 /* ---- 시작 ---- */
 const today=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;};
+// v21.85: 휴대폰에 저장된 옛 화면(최대 10분)이 뜨면 서버의 새 버전을 확인해서 바로 새로 엶
+const SJ_VER='21.85';
+(async()=>{try{
+  const t=await (await fetch('report.html?_='+Date.now(),{cache:'no-store'})).text(), m=/SJ_VER='([\d.]+)'/.exec(t);
+  if(m&&m[1]!==SJ_VER&&sessionStorage.getItem('sj-reload')!==m[1]){sessionStorage.setItem('sj-reload',m[1]);
+    const q=new URLSearchParams(location.search);q.set('v',m[1]);location.replace(location.pathname+'?'+q);}
+}catch(e){}})();
 (async()=>{
   // 사진대지 전용 앱(?app=sajin)에서는 3D로 가는 링크를 숨김
   if(/[?&]app=sajin/.test(location.search))try{sessionStorage.setItem('sj-app','1');}catch(e){}
