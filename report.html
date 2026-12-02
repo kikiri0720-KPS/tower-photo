@@ -64,7 +64,7 @@ table.sj tr.lb td{height:6.8mm}
 </style>
 </head>
 <body>
-<header><a href="./" id="back">← 3D 기별관리</a><h1>📄 사진대지</h1></header>
+<header><a href="./" id="back">← 3D 기별관리</a><h1>📄 사진대지</h1><button type="button" id="bShare" style="border:0;background:#374151;color:#fff;border-radius:10px;padding:8px 12px;font-size:14px">🔗 앱 공유</button></header>
 <main>
   <section class="box">
     <h2>1. 작업 정보</h2>
@@ -408,10 +408,18 @@ $('bPdf').onclick=()=>{
   const t=document.title;document.title=fileName().replace(/\.docx$/,'');window.print();document.title=t;
 };
 
+/* ---- 앱 공유: 설치 안내 페이지(sajin.html) 주소를 카톡 등으로 ---- */
+$('bShare').onclick=async()=>{
+  const url='https://kikiri0720-kps.github.io/tower-photo/sajin.html', text='📄 사진대지 앱 — 선로·작업내용 체크하고 사진 넣으면 사진대지 한글 파일이 만들어져요\n'+url;
+  const SH=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Share;
+  try{if(isApp&&SH){await SH.share({title:'사진대지 앱',text,dialogTitle:'사진대지 앱 공유'});return;}}catch(e){}
+  try{if(navigator.share){await navigator.share({title:'사진대지 앱',text});return;}}catch(e){if(e&&e.name==='AbortError')return;}
+  try{await navigator.clipboard.writeText(text);say('주소를 복사했어요. 카톡에 붙여넣기 하세요');}catch(e){prompt('이 주소를 복사해서 보내세요',url);}
+};
 /* ---- 시작 ---- */
 const today=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;};
 // v21.85: 휴대폰에 저장된 옛 화면(최대 10분)이 뜨면 서버의 새 버전을 확인해서 바로 새로 엶
-const SJ_VER='21.86';
+const SJ_VER='21.87';
 (async()=>{try{
   const t=await (await fetch('report.html?_='+Date.now(),{cache:'no-store'})).text(), m=/SJ_VER='([\d.]+)'/.exec(t);
   if(m&&m[1]!==SJ_VER&&sessionStorage.getItem('sj-reload')!==m[1]){sessionStorage.setItem('sj-reload',m[1]);
