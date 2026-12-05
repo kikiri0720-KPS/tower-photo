@@ -430,6 +430,7 @@ body.split .ledger{left:auto;width:var(--pw);border-left:2px solid var(--accent)
       <button class="btn" id="tWire" type="button" aria-pressed="true">전선</button>
       <button class="btn" id="tTag" type="button" aria-pressed="true">번호</button>
       <button class="btn" id="gpsBtn" type="button">🥾 순시</button>
+      <button class="btn" id="sosBtn" type="button" style="color:#c62828;font-weight:700">🆘 응급</button>
       <button class="btn" id="mapBtn" type="button">🗺 지도</button>
       <button class="btn" id="meBtn" type="button" title="내 위치로">📍 내 위치</button>
       <button class="btn" id="allBtn" type="button">🌐 전체 선로</button>
@@ -2469,6 +2470,7 @@ function gpsKeep(){if(GP)lsSet(GPS_LIVE,JSON.stringify(GP));}
 async function gpsLock(){try{if(navigator.wakeLock&&!gpsWake){gpsWake=await navigator.wakeLock.request('screen');gpsWake.addEventListener('release',()=>{gpsWake=null;});}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(GP&&!GP.paused&&document.visibilityState==='visible')gpsLock();});
 function gpsDraw(){
+  try{liveFab();}catch(e){}
   {const g=document.getElementById('mapGo');if(g)g.textContent=GP?'■ 순시 끝':'🥾 순시 시작';}
   if(!GP){gpsBar.hidden=true;return;}
   gpsBar.hidden=false;
@@ -2483,7 +2485,7 @@ function gpsDraw(){
 }
 function gpsOnPos(p){
   if(!GP||GP.paused)return;
-  const c=p.coords, now=p.timestamp||Date.now(); GP.lastAcc=c.accuracy; GP.pos=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)];
+  const c=p.coords, now=p.timestamp||Date.now(); GP.lastAcc=c.accuracy; GP.pos=[+c.latitude.toFixed(6),+c.longitude.toFixed(6)]; try{liveTick([GP.pos[0],GP.pos[1],c.accuracy]);}catch(e){}
   if(c.accuracy>GPS_MAX_ACC&&GP.trk.length){gpsDraw();return;}
   const pt=GP.pos;
   if(GP.last){
@@ -2582,7 +2584,7 @@ function gpsSummary(done,msg){
   card.querySelector('.close').addEventListener('click',()=>{card.hidden=true;});
   card.querySelector('#gMap').addEventListener('click',()=>openMap());
 }
-function gpsEnd(){if(GP&&GP.watch!=null)gpsClear(GP.watch);clearInterval(gpsTick);GP=null;try{localStorage.removeItem(GPS_LIVE);}catch(e){}if(gpsWake){gpsWake.release().catch(()=>{});gpsWake=null;}gpsDraw();if(mapOn)mapLive();}
+function gpsEnd(){try{liveEndPatrol();}catch(e){}if(GP&&GP.watch!=null)gpsClear(GP.watch);clearInterval(gpsTick);GP=null;try{localStorage.removeItem(GPS_LIVE);}catch(e){}if(gpsWake){gpsWake.release().catch(()=>{});gpsWake=null;}gpsDraw();if(mapOn)mapLive();}
 function gpsSvg(trk,style){
   if(!trk||trk.length<2)return `<svg viewBox="0 0 64 48" style="${style||''}"></svg>`;
   const la=trk.map(p=>p[0]),ln=trk.map(p=>p[1]),k=Math.cos((Math.min(...la)+Math.max(...la))/2*Math.PI/180);
@@ -2983,6 +2985,7 @@ function mapLive(){
   if(GP&&GP.trk.length>1)MP.line(liveLayer,GP.trk,{color:'#c0392b',weight:5});
   if(GP&&GP.trk.length)MP.dot(liveLayer,GP.trk[0],{r:5,fill:'#2e7d4f'});
   if(GP&&GP.pos){MP.dot(liveLayer,GP.pos,{r:8,w:3,fill:'#c0392b'});if(mapFollow){if(MP.zoom()<15)MP.view(GP.pos,17);else MP.pan(GP.pos);}}
+  try{liveMap();}catch(e){}   // v21.88: 동료 위치·🆘
 }
 function mapPopClick(e){const lb=e.target.closest('[data-lot]');if(lb){lotBtn(lb);return;}const b=e.target.closest('[data-ms]');if(!b||GP)return;if(MP)MP.closePop();gpsStart(b.dataset.ms,b.dataset.ms==='하차'?b.dataset.md:+b.dataset.md);}
 document.getElementById('mapClose').addEventListener('click',()=>{if(posMode){posMode=false;document.getElementById('posBar').hidden=true;if(MP)MP.clear(posLayer);posLayer=null;}document.getElementById('mapSet').hidden=true;document.getElementById('mapOv').hidden=true;mapOn=false;try{if(ALL)buildAll();else build();}catch(e){}const r=document.getElementById('rail');r.insertBefore(gpsBar,r.querySelector('.tools'));});
@@ -4433,6 +4436,210 @@ async function exportXlsx(){
   }catch(e){say('앱에서는 내려받지 못했어요. 크롬에서 앱 주소를 열고 📊 엑셀을 누르세요. ('+(e.message||e)+')',true);}
 }
 gid('xlsBtn').addEventListener('click',exportXlsx);
+/* ---------- v21.88: 2인1조 순시 위치 공유 + 🆘 응급 신호 (서버 tower3d_live · supabase_live.sql) ----------
+   · 🥾 순시 중에는 내 위치를 20초마다 서버에 올림 → 승인된 회원끼리 순시 지도에서 서로 위치가 보임
+   · 🆘 버튼(5초 뒤 전송) 또는 휴대폰 넘어짐 감지 후 60초 무반응 → 응급 신호 + 8초마다 위치 전송
+   · 다른 직원의 응급 신호가 오면 화면 위 빨간 알림 + 소리·진동 → [위치 보기]·[길찾기]·[전화]·[119]·[확인]
+   · 위치는 순시 중·응급 때만 올라가고, 보기는 승인된 회원만 (비회원·보기 전용은 못 봄) */
+const T_LIVE='tower3d_live', LIVE_PH='tower3d-live-phone', LIVE_SOS='tower3d-sos';
+const LV={rows:[],err:'',sent:0,sending:false,loadAt:0,sos:null,sosW:null,sosT:null,chan:null,lastPos:null,heard:{},quiet:{},warned:false,beep:null};
+(function(){const s=document.createElement('style');s.textContent=`
+#sosBan{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:95;max-width:520px;margin:0 auto;background:#b71c1c;color:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.45);font-size:14px;line-height:1.45}
+#sosBan b{font-size:16px}#sosBan .sb-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}#sosBan .sb-one+.sb-one{border-top:1px solid rgba(255,255,255,.35);margin-top:8px;padding-top:8px}
+#sosBan button,#sosBan a{flex:1 1 auto;min-height:42px;border:0;border-radius:8px;background:#fff;color:#b71c1c;font-weight:700;font-size:14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;padding:0 10px}
+#sosBan.mine{background:#e65100}#sosBan.mine button,#sosBan.mine a{color:#e65100}
+.sosfab{position:fixed;right:12px;bottom:calc(170px + env(safe-area-inset-bottom,0px));z-index:90;width:60px;height:60px;border-radius:50%;border:3px solid #fff;background:#c62828;color:#fff;font-size:15px;font-weight:800;box-shadow:0 3px 12px rgba(0,0,0,.45)}
+.livetag{background:#1565c0;color:#fff;border:2px solid #fff;border-radius:12px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.livetag.sos{background:#c62828;font-size:14px;animation:sosblink 1s infinite}@keyframes sosblink{50%{background:#ff5252}}
+#sosAsk{position:fixed;inset:0;z-index:96;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+#sosAsk .bx{background:#fff;color:#222;border-radius:14px;padding:18px;max-width:360px;width:100%;text-align:center}
+#sosAsk .n{font-size:48px;font-weight:800;color:#c62828;margin:4px 0}
+#sosAsk button{width:100%;min-height:54px;border-radius:10px;font-size:17px;font-weight:700;margin-top:8px;border:0}
+`;document.head.appendChild(s);})();
+const liveOK=()=>!!(sb&&canEdit());
+const liveName=()=>ME?(ME.name||ME.login||'직원'):'직원';
+const liveLine=()=>{let l=null;try{l=(GP&&lines.find(x=>x.id===GP.lineId))||cur();}catch(e){}return l?{id:l.id,name:(l.kv?l.kv+'kV ':'')+LN(l)}:{id:null,name:''};};
+const liveAgo=t=>{const s=Math.max(0,(Date.now()-new Date(t).getTime())/1000);return s<60?'방금':s<3600?Math.floor(s/60)+'분 전':Math.floor(s/3600)+'시간 전';};
+const liveMyPos=()=>(GP&&GP.pos)||LV.lastPos;
+const liveWay=r=>'https://map.kakao.com/link/to/'+encodeURIComponent((r.name||'직원')+' 위치')+','+r.lat+','+r.lng;
+function liveErrMsg(e){const m=((e&&e.message)||String(e))+(e&&e.code||'');
+  return /tower3d_live|PGRST205|42P01|does not exist/i.test(m)?'서버에 위치 공유 표가 아직 없어요 · 관리자가 Supabase SQL Editor에서 supabase_live.sql을 한 번 실행해 주세요':/fetch|network|Load failed/i.test(m)?'인터넷 연결이 약해요 · 다시 보내는 중':'위치 공유 오류: '+m;}
+async function liveSend(status,force){
+  if(!liveOK())return false;
+  const now=Date.now(), gap=status==='sos'?8000:20000;
+  if(!force&&(LV.sending||now-LV.sent<gap))return false;
+  LV.sending=true; LV.sent=now;
+  const ln=liveLine(), p=LV.lastPos;
+  const row={user_id:ME.uid,name:liveName(),phone:lsGet(LIVE_PH)||'',line_id:ln.id,line_name:ln.name,status,updated_at:new Date().toISOString()};
+  if(p){row.lat=p[0];row.lng=p[1];row.acc=p[2]==null?null:Math.round(p[2]);}
+  if(status==='sos'&&LV.sos){row.sos_at=LV.sos.at;row.sos_reason=LV.sos.reason;}
+  else if(force){row.sos_at=null;row.sos_reason='';row.ack_name='';row.ack_at=null;}
+  let ok=false;
+  try{const {error}=await sb.from(T_LIVE).upsert(row,{onConflict:'user_id'});if(error)throw error;LV.err='';ok=true;}
+  catch(e){LV.err=liveErrMsg(e);LV.sent=now-gap+5000;}   // 실패하면 5초 뒤 다시
+  finally{LV.sending=false;}
+  liveLoad(true); return ok;
+}
+// 순시 위치가 들어올 때마다 (gpsOnPos에서 부름)
+function liveTick(pos){
+  if(pos)LV.lastPos=pos;
+  if(!liveOK()){if(GP&&!LV.warned){LV.warned=true;say('🔑 로그인(승인된 회원)해야 순시 위치·응급 신호가 동료에게 보여요',true);}return;}
+  if(GP&&!lsGet(LIVE_PH+'-asked')){lsSet(LIVE_PH+'-asked','1');
+    const v=prompt('2인1조 순시 위치 공유\n응급 때 동료가 걸 수 있는 내 휴대폰 번호를 적어 주세요 (선택 · 비워 둬도 돼요)',lsGet(LIVE_PH)||'');
+    if(v!=null)lsSet(LIVE_PH,v.replace(/[^0-9-]/g,'').slice(0,20));}
+  liveSend(LV.sos?'sos':'patrol');
+}
+// 순시 끝 (gpsEnd에서 부름)
+function liveEndPatrol(){if(!LV.sos&&liveOK())liveSend('off',true);}
+async function liveLoad(force){
+  if(!liveOK()){LV.rows=[];liveUI();return;}
+  const now=Date.now(); if(!force&&now-LV.loadAt<4000)return; LV.loadAt=now;
+  try{const since=new Date(now-24*3600e3).toISOString();
+    const {data,error}=await sb.from(T_LIVE).select('*').neq('status','off').gte('updated_at',since);
+    if(error)throw error; LV.rows=data||[]; if(!LV.sending&&/표가 아직/.test(LV.err))LV.err='';}
+  catch(e){LV.err=liveErrMsg(e);}
+  liveUI();
+}
+function liveSub(){
+  if(LV.chan||!liveOK())return;
+  try{LV.chan=sb.channel('tower3d-live').on('postgres_changes',{event:'*',schema:'public',table:T_LIVE},()=>liveLoad(true)).subscribe();}catch(e){LV.chan=null;}
+}
+/* ---- 알림 소리·진동·앱 알림 ---- */
+function liveAlarm(r){
+  try{navigator.vibrate&&navigator.vibrate([600,200,600,200,600,200,600]);}catch(e){}
+  try{const A=window.AudioContext||window.webkitAudioContext;if(A){const ac=LV.ac||(LV.ac=new A());ac.resume&&ac.resume();
+    for(let i=0;i<6;i++){const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=i%2?880:1320;g.gain.value=.25;o.connect(g);g.connect(ac.destination);o.start(ac.currentTime+i*.45);o.stop(ac.currentTime+i*.45+.38);}}}catch(e){}
+  try{const N=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.LocalNotifications;
+    if(N)N.schedule({notifications:[{id:Math.floor(Math.random()*2e9),title:'🆘 '+(r.name||'직원')+' 응급 신호',body:(r.sos_reason||'응급')+' · '+(r.line_name||'')+' · 앱을 열어 위치를 확인하세요'}]}).catch(()=>{});}catch(e){}
+}
+/* ---- 화면 위 알림 띠 ---- */
+function liveUI(){
+  let ban=gid('sosBan');
+  const mine=LV.sos, myRow=ME&&LV.rows.find(r=>r.user_id===ME.uid);
+  const others=LV.rows.filter(r=>r.status==='sos'&&(!ME||r.user_id!==ME.uid));
+  others.forEach(r=>{const k=r.user_id+'|'+r.sos_at;if(!LV.heard[k]){LV.heard[k]=1;if(!LV.quiet[k])liveAlarm(r);}});
+  if(!mine&&!others.length){if(ban)ban.remove();liveFab();if(mapOn)mapLive();return;}
+  if(!ban){ban=el('div');ban.id='sosBan';document.body.appendChild(ban);}
+  ban.className=mine&&!others.length?'mine':'';
+  const me=liveMyPos();
+  let h='';
+  if(mine){h+=`<div class="sb-one"><b>🆘 응급 신호를 보내고 있어요</b><br>${esc(mine.reason)} · 위치를 8초마다 동료에게 보내는 중${LV.lastPos?' (±'+Math.round(LV.lastPos[2]||0)+'m)':' · 위치 찾는 중…'}<br>${myRow&&myRow.ack_name?'✔ <b>'+esc(myRow.ack_name)+'</b> 님이 확인했어요 ('+liveAgo(myRow.ack_at)+')':'아직 확인한 동료가 없어요'}${LV.err?'<br>⚠ '+esc(LV.err):''}
+      <div class="sb-row"><a href="tel:119">📞 119</a><button type="button" data-sosoff="1">응급 해제</button></div></div>`;}
+  others.forEach(r=>{const k=r.user_id+'|'+r.sos_at;
+    const d=me&&r.lat!=null?hav([me[0],me[1]],[r.lat,r.lng]):null;
+    h+=`<div class="sb-one"><b>🆘 ${esc(r.name||'직원')} 응급 신호</b><br>${esc(r.sos_reason||'응급')} · ${liveAgo(r.sos_at)}${r.line_name?' · '+esc(r.line_name):''}<br>${r.lat!=null?'마지막 위치 '+liveAgo(r.updated_at)+(r.acc!=null?' (±'+Math.round(r.acc)+'m)':'')+(d!=null?' · 내 위치에서 '+kmT(d):''):'위치를 아직 받지 못했어요'}${r.ack_name?'<br>✔ '+esc(r.ack_name)+' 확인 ('+liveAgo(r.ack_at)+')':''}
+      <div class="sb-row">${r.lat!=null?`<button type="button" data-sosmap="${esc(r.user_id)}">🗺 위치 보기</button><a href="${liveWay(r)}" target="_blank" rel="noopener">🧭 길찾기</a>`:''}${r.phone?`<a href="tel:${esc(r.phone)}">📞 ${esc(r.name||'전화')}</a>`:''}<a href="tel:119">📞 119</a>${LV.quiet[k]?'':`<button type="button" data-sosack="${esc(r.user_id)}">✔ 확인 (출동)</button>`}</div></div>`;});
+  ban.innerHTML=h;
+  ban.querySelectorAll('[data-sosoff]').forEach(b=>b.onclick=sosStop);
+  ban.querySelectorAll('[data-sosmap]').forEach(b=>b.onclick=()=>liveShow(LV.rows.find(r=>r.user_id===b.dataset.sosmap)));
+  ban.querySelectorAll('[data-sosack]').forEach(b=>b.onclick=async()=>{const r=LV.rows.find(x=>x.user_id===b.dataset.sosack);if(!r)return;
+    LV.quiet[r.user_id+'|'+r.sos_at]=1;try{navigator.vibrate&&navigator.vibrate(0);}catch(e){}
+    try{const {error}=await sb.rpc('tower3d_live_ack',{p_uid:r.user_id,p_name:liveName()});if(error)throw error;say('확인했다고 '+(r.name||'직원')+' 님에게 표시했어요');}catch(e){say('확인 표시를 보내지 못했어요: '+(e.message||e));}
+    liveLoad(true);});
+  liveFab(); if(mapOn)mapLive();
+}
+async function liveShow(r){
+  if(!r||r.lat==null)return;
+  if(!mapOn)await openMap();
+  if(!MP)return;
+  mapFollow=false; MP.view([r.lat,r.lng],17); mapLive();
+}
+/* ---- 순시 지도에 동료 위치 (mapLive 끝에서 부름) ---- */
+function liveMap(){
+  if(!MP||!liveLayer||!liveOK())return;
+  LV.rows.forEach(r=>{
+    if(r.lat==null||(ME&&r.user_id===ME.uid))return;
+    const sos=r.status==='sos';
+    if(!sos&&Date.now()-new Date(r.updated_at).getTime()>15*60e3)return;   // 15분 넘게 소식 없는 순시자는 숨김
+    const html=`<div class="livetag${sos?' sos':''}">${sos?'🆘 ':'👷 '}${esc(r.name||'직원')} · ${liveAgo(r.updated_at)}</div>`;
+    const pop=`<b>${sos?'🆘 응급 · ':''}${esc(r.name||'직원')}</b><br>${esc(r.line_name||'')}<br>${liveAgo(r.updated_at)}${r.acc!=null?' · ±'+Math.round(r.acc)+'m':''}<br><a href="${liveWay(r)}" target="_blank" rel="noopener">🧭 카카오맵 길찾기</a>${r.phone?` · <a href="tel:${esc(r.phone)}">📞 전화</a>`:''}`;
+    MP.label(liveLayer,[r.lat,r.lng],html,{pop});
+  });
+}
+/* ---- 🆘 보내기 ---- */
+function liveFab(){
+  let f=gid('sosFab');
+  const want=!!(GP||LV.sos);
+  if(!want){if(f)f.remove();return;}
+  if(!f){f=el('button','sosfab','🆘');f.id='sosFab';f.type='button';f.setAttribute('aria-label','응급 신호');f.onclick=()=>sosAsk('직접 누른 응급 신호',5);document.body.appendChild(f);}
+  f.hidden=!!LV.sos;
+}
+function sosAsk(reason,sec){
+  if(LV.sos){liveUI();return;}
+  if(gid('sosAsk'))return;
+  if(!liveOK()){if(confirm('응급 신호는 🔑 로그인(승인된 회원)해야 동료에게 전달돼요.\n119에 바로 전화할까요?'))location.href='tel:119';return;}
+  let n=sec||5;
+  const ov=el('div');ov.id='sosAsk';
+  ov.innerHTML=`<div class="bx"><b style="font-size:18px">${sec>10?'넘어지셨나요?':'🆘 응급 신호'}</b><p style="margin:6px 0 0">${sec>10?'움직임이 없어요. 괜찮으면 아래 버튼을 누르세요.':'동료에게 내 위치와 응급 신호를 보내요.'}</p><div class="n" id="sosN">${n}</div><p style="margin:0;font-size:13px;color:#555">초 뒤 자동으로 보내요</p>
+    <button type="button" id="sosNow" style="background:#c62828;color:#fff">지금 바로 보내기</button><button type="button" id="sosNo" style="background:#e8e8e8;color:#222">${sec>10?'괜찮아요 (취소)':'취소'}</button></div>`;
+  document.body.appendChild(ov);
+  if(sec>10)liveAlarm({name:'나',sos_reason:'넘어짐 확인',line_name:''});
+  const done=go=>{clearInterval(t);ov.remove();if(go)sosStart(reason);};
+  const t=setInterval(()=>{n--;const e=gid('sosN');if(e)e.textContent=n;if(sec>10&&n%10===0){try{navigator.vibrate&&navigator.vibrate([400,150,400]);}catch(_){}}if(n<=0)done(true);},1000);
+  ov.querySelector('#sosNow').onclick=()=>done(true);
+  ov.querySelector('#sosNo').onclick=()=>done(false);
+}
+function sosWatchStart(){
+  sosWatchStop();
+  const onPos=(lat,lng,acc)=>{LV.lastPos=[+(+lat).toFixed(6),+(+lng).toFixed(6),acc];liveSend('sos');liveUI();};
+  if(BGEO){BGEO.addWatcher({backgroundTitle:'🆘 응급 신호 보내는 중',backgroundMessage:'동료에게 내 위치를 보내고 있어요',requestPermissions:true,stale:false,distanceFilter:0},
+      (loc,err)=>{if(loc)onPos(loc.latitude,loc.longitude,loc.accuracy);}).then(id=>{if(LV.sos)LV.sosW='bg:'+id;else BGEO.removeWatcher({id}).catch(()=>{});}).catch(()=>{});}
+  else if('geolocation' in navigator){LV.sosW=navigator.geolocation.watchPosition(p=>onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy),()=>{},{enableHighAccuracy:true,maximumAge:0,timeout:20000});}
+  LV.sosT=setInterval(()=>{if(LV.sos)liveSend('sos');},10000);   // 움직이지 않아도 10초마다 살아 있음 표시
+}
+function sosWatchStop(){if(LV.sosW!=null){try{gpsClear(LV.sosW);}catch(e){}LV.sosW=null;}clearInterval(LV.sosT);LV.sosT=null;}
+async function sosStart(reason){
+  LV.sos={at:new Date().toISOString(),reason:reason||'응급'};
+  lsSet(LIVE_SOS,JSON.stringify(LV.sos));
+  if(GP&&GP.pos&&!LV.lastPos)LV.lastPos=[GP.pos[0],GP.pos[1],GP.lastAcc];
+  sosWatchStart();
+  const ok=await liveSend('sos',true);
+  say(ok?'🆘 응급 신호를 보냈어요 · 동료 화면에 내 위치가 떠요':'⚠ 응급 신호를 아직 못 보냈어요 · 계속 다시 보내는 중 · 119에 직접 전화하세요',true);
+  liveUI();
+}
+function sosStop(){
+  if(!LV.sos)return;
+  if(!confirm('응급 신호를 해제할까요?\n동료 화면의 응급 알림이 사라져요.'))return;
+  sosWatchStop(); LV.sos=null; try{localStorage.removeItem(LIVE_SOS);}catch(e){}
+  liveSend(GP?'patrol':'off',true); say('응급 신호를 해제했어요'); liveUI();
+}
+/* ---- 휴대폰 넘어짐 감지: 4g 넘는 충격 → 그 뒤 13초 동안 거의 안 움직이면 60초 확인 후 자동 응급 ----
+   (화면이 켜져 있을 때만 동작 · 안드로이드 앱에서도 화면이 꺼지면 멈춰요) */
+const FALL={on:lsGet('tower3d-fall')!=='0',at:0,s:[]};
+window.addEventListener('devicemotion',e=>{
+  if(!FALL.on||!GP||GP.paused||LV.sos||gid('sosAsk'))return;
+  const a=e.accelerationIncludingGravity; if(!a||a.x==null)return;
+  const g=Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z)/9.81, t=Date.now();
+  if(g>=4){FALL.at=t;FALL.s=[];return;}
+  if(!FALL.at)return;
+  const dt=t-FALL.at;
+  if(dt<2000)return;
+  FALL.s.push(g);
+  if(dt>15000){const s=FALL.s, m=s.reduce((x,y)=>x+y,0)/s.length, v=s.reduce((x,y)=>x+(y-m)*(y-m),0)/s.length;
+    FALL.at=0;FALL.s=[];
+    if(s.length>20&&v<0.004)sosAsk('넘어짐 감지 후 움직임 없음',60);}
+});
+/* ---- 지도 설정(🗺 설정)에 위치 공유 항목 붙이기 ---- */
+function liveSetAdd(){
+  const box=gid('mapSet'); if(!box||box.hidden||box.querySelector('#lvSet'))return;
+  const d=el('div');d.id='lvSet';d.style.cssText='border-top:1px solid var(--line);padding-top:8px;display:grid;gap:6px';
+  d.innerHTML=`<span class="lb" style="font-weight:700">👷 2인1조 위치 공유 · 🆘 응급</span>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lvFall" ${FALL.on?'checked':''}> 순시 중 휴대폰 넘어짐 자동 감지 (60초 무반응 → 응급 신호)</label>
+    <div class="row2" style="align-items:center;grid-template-columns:auto 1fr auto"><span class="lb">내 번호</span><input id="lvPh" type="tel" inputmode="tel" placeholder="010-0000-0000 (선택)" value="${esc(lsGet(LIVE_PH)||'')}"><button class="ghost" type="button" id="lvPhOk">저장</button></div>
+    <p class="note" style="margin:0">${liveOK()?'순시 중에만 내 위치가 승인된 회원에게 보여요. 순시를 끝내면 공유도 멈춰요.':'🔑 로그인(승인된 회원)해야 위치 공유·응급 신호를 쓸 수 있어요.'}${LV.err?'<br>⚠ '+esc(LV.err):''}</p>`;
+  box.insertBefore(d,box.querySelector('#kkClose'));
+  d.querySelector('#lvFall').onchange=e=>{FALL.on=e.target.checked;lsSet('tower3d-fall',FALL.on?'1':'0');};
+  d.querySelector('#lvPhOk').onclick=()=>{lsSet(LIVE_PH,d.querySelector('#lvPh').value.replace(/[^0-9-]/g,'').slice(0,20));say('번호를 저장했어요 · 다음 위치 전송부터 동료에게 보여요');};
+}
+gid('mapSetBtn').addEventListener('click',()=>setTimeout(liveSetAdd,0));
+gid('mapSet').addEventListener('click',()=>setTimeout(liveSetAdd,0));
+/* ---- 시작: 로그인 확인 뒤 불러오기 · 15초마다 확인 · 응급 중이었으면 이어서 ---- */
+setInterval(()=>{if(!liveOK())return;liveSub();if(document.visibilityState==='visible'||GP||LV.sos)liveLoad();},15000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')liveLoad(true);});
+setTimeout(()=>{try{const v=JSON.parse(lsGet(LIVE_SOS)||'null');if(v&&v.at&&Date.now()-new Date(v.at).getTime()<12*3600e3){LV.sos=v;sosWatchStart();}}catch(e){}
+  if(liveOK()){liveSub();liveLoad(true);if(LV.sos)liveSend('sos',true);}liveUI();},3500);
+gid('sosBtn').addEventListener('click',()=>sosAsk('직접 누른 응급 신호',5));
+
 // v21.82: 사진대지 만들기 (report.html) — 지금 보는 선로 이름을 넘겨줌
 gid('sjBtn').addEventListener('click',()=>{let q='';try{const l=cur();if(l&&!ALL)q='?line='+encodeURIComponent((l.kv?l.kv+'kV ':'')+stripTL(l.name)+'T/L');}catch(e){}location.href='report.html'+q;});
 
