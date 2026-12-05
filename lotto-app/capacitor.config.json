@@ -1,0 +1,11 @@
+{
+  "appId": "com.kps.lottomeeting",
+  "appName": "AI 로또 회의",
+  "webDir": "www",
+  "server": {
+    "url": "https://kikiri0720-kps.github.io/tower-photo/lotto/",
+    "allowNavigation": ["kikiri0720-kps.github.io"],
+    "cleartext": false
+  },
+  "android": { "allowMixedContent": false }
+}
