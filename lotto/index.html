@@ -52,7 +52,7 @@ details summary{cursor:pointer;font-weight:700}
     <h2 id="nextTitle">다음 회차</h2>
     <div id="lastDraw" class="note">당첨번호 자료를 불러오는 중…</div>
     <button class="btn" id="startBtn">🗣️ 회의 시작</button>
-    <div class="note" style="margin-top:6px">위원 4명이 3라운드 토론한 뒤 사회자가 최종 5게임을 정해요. 약 1~2분 걸려요.</div>
+    <div class="note" style="margin-top:6px">위원 4명이 3라운드 토론한 뒤 사회자가 최종 5게임을 정해요. 보통 30초~1분 걸려요.</div>
     <div id="meetErr" class="err"></div>
   </div>
   <div class="card hide" id="finalCard"><h2>🏁 최종 5게임</h2><div id="finalGames"></div><div id="finalSum" class="txt note" style="margin-top:8px"></div></div>
@@ -159,13 +159,21 @@ async function pickModel(key,force){
   if(!ok.length)throw new Error('쓸 수 있는 Gemini 모델이 없어요.');
   m=ok[0]; LS.set('lotto-model',m); return m;
 }
+// v2: 깊게 오래 생각하는 단계를 줄여 답을 빨리 받음 (토론 내용은 그대로)
+function thinkCfg(model){
+  if(LS.get('lotto-nothink',false))return {};
+  if(/gemini-2\.5-flash/.test(model))return {thinkingConfig:{thinkingBudget:0}};
+  if(/gemini-[3-9]/.test(model))return {thinkingConfig:{thinkingLevel:'low'}};
+  return {};
+}
 async function ask(prompt,schemaHint){
   const key=LS.get('lotto-key','');
   if(!key)throw new Error('설정 탭에서 Gemini API 키를 먼저 넣어 주세요.');
   let model=await pickModel(key);
   for(let tryN=0;tryN<4;tryN++){
     const r=await fetch(API+'models/'+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt+'\n\n반드시 아래 형식의 JSON만 출력하세요(설명 문장 없이):\n'+schemaHint}]}],generationConfig:{responseMimeType:'application/json',temperature:1.0}})});
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt+'\n\n반드시 아래 형식의 JSON만 출력하세요(설명 문장 없이):\n'+schemaHint}]}],generationConfig:Object.assign({responseMimeType:'application/json',temperature:1.0},thinkCfg(model))})});
+    if(r.status===400&&!LS.get('lotto-nothink',false)){const t=await r.clone().text();if(/think/i.test(t)){LS.set('lotto-nothink',true);continue;}}
     if(r.status===404){model=await pickModel(key,true);continue;}
     if(r.status===429||r.status===503||r.status===500){setTyping('AI 서버가 바빠서 잠깐 기다리는 중… ('+(tryN+1)+'/4)');await sleep(15000+tryN*10000);continue;}
     if(!r.ok){const t=await r.text();throw new Error('AI 응답 오류 '+r.status+': '+t.slice(0,200));}
@@ -210,30 +218,21 @@ $('startBtn').onclick=async()=>{
   if(!LS.get('lotto-key','')){$('meetErr').textContent='설정 탭에서 Gemini API 키를 먼저 넣어 주세요.';return;}
   running=true; $('startBtn').disabled=true; $('startBtn').textContent='회의 중…';
   LOG=[]; $('log').innerHTML=''; $('logCard').classList.remove('hide'); $('finalCard').classList.add('hide');
-  const N=nextInfo(), S=stats(), GAP=4500;
+  const N=nextInfo(), S=stats();
+  const all=async(label,fn)=>{setTyping('🗣️ 위원 4명이 동시에 '+label+'…');const out=await Promise.all(MEM.map(m=>fn(m)));return out;};
   try{
     const R1={},R2={},R3={};
     addRound('1라운드 · 각자 번호와 근거 발표');
-    for(const m of MEM){
-      setTyping(m.av+' '+m.name+'이(가) 자료를 보고 생각하는 중…');
-      const a=await ask(`${COMMON}\n${m.p}\n\n[회의 안건] 제 ${N.n||'다음'}회 로또 번호 정하기\n[공용 자료]\n${S}\n\n당신이 추천하는 번호 6개와 근거를 3~5문장으로 발표하세요. 자료의 숫자를 구체적으로 인용하세요.`,'{"numbers":[6개 숫자],"reason":"발표 내용"}');
-      R1[m.id]={nums:fix6(a.numbers),text:String(a.reason||'')}; addMsg(m,R1[m.id].text,R1[m.id].nums); await sleep(GAP);
-    }
+    const A1=await all('자료를 보고 생각하는 중',m=>ask(`${COMMON}\n${m.p}\n\n[회의 안건] 제 ${N.n||'다음'}회 로또 번호 정하기\n[공용 자료]\n${S}\n\n당신이 추천하는 번호 6개와 근거를 3~4문장으로 발표하세요. 자료의 숫자를 구체적으로 인용하세요.`,'{"numbers":[6개 숫자],"reason":"발표 내용"}'));
+    MEM.forEach((m,i)=>{R1[m.id]={nums:fix6(A1[i].numbers),text:String(A1[i].reason||'')};addMsg(m,R1[m.id].text,R1[m.id].nums);});
     const t1=MEM.map(m=>`- ${m.name}: [${R1[m.id].nums.join(', ')}] ${R1[m.id].text}`).join('\n');
     addRound('2라운드 · 서로 반박하고 질문하기');
-    for(const m of MEM){
-      setTyping(m.av+' '+m.name+'이(가) 반박을 준비하는 중…');
-      const prev=MEM.filter(x=>R2[x.id]).map(x=>`- ${x.name}: ${R2[x.id].text}`).join('\n');
-      const a=await ask(`${COMMON}\n${m.p}\n\n[공용 자료]\n${S}\n\n[1라운드 발표]\n${t1}\n${prev?'\n[지금까지 나온 반박]\n'+prev:''}\n\n다른 위원 1~2명의 근거에서 가장 약한 부분을 구체적으로 반박하거나 날카롭게 질문하세요. 앞서 나온 반박에 대답해도 됩니다. 4~6문장.`,'{"text":"발언 내용"}');
-      R2[m.id]={text:String(a.text||'')}; addMsg(m,R2[m.id].text); await sleep(GAP);
-    }
+    const A2=await all('반박을 준비하는 중',m=>ask(`${COMMON}\n${m.p}\n\n[공용 자료]\n${S}\n\n[1라운드 발표]\n${t1}\n\n다른 위원 1~2명의 근거에서 가장 약한 부분을 구체적으로 반박하거나 날카롭게 질문하세요. 3~5문장.`,'{"text":"발언 내용"}'));
+    MEM.forEach((m,i)=>{R2[m.id]={text:String(A2[i].text||'')};addMsg(m,R2[m.id].text);});
     const t2=MEM.map(m=>`- ${m.name}: ${R2[m.id].text}`).join('\n');
     addRound('3라운드 · 반박을 듣고 최종 입장');
-    for(const m of MEM){
-      setTyping(m.av+' '+m.name+'이(가) 입장을 정리하는 중…');
-      const a=await ask(`${COMMON}\n${m.p}\n\n[공용 자료]\n${S}\n\n[1라운드 발표]\n${t1}\n\n[2라운드 반박]\n${t2}\n\n반박을 듣고 당신의 번호를 고칠지 지킬지 정하세요. 고친다면 어떤 반박 때문에 무엇을 바꿨는지, 지킨다면 왜 반박이 틀렸는지 3~5문장으로 말하세요.`,'{"numbers":[최종 6개 숫자],"changed":true또는false,"text":"발언 내용"}');
-      R3[m.id]={nums:fix6(a.numbers),text:(a.changed?'(번호 수정) ':'(번호 유지) ')+String(a.text||'')}; addMsg(m,R3[m.id].text,R3[m.id].nums); await sleep(GAP);
-    }
+    const A3=await all('입장을 정리하는 중',m=>ask(`${COMMON}\n${m.p}\n\n[공용 자료]\n${S}\n\n[1라운드 발표]\n${t1}\n\n[2라운드 반박]\n${t2}\n\n당신을 향한 반박에 답하고, 번호를 고칠지 지킬지 정하세요. 고친다면 어떤 반박 때문에 무엇을 바꿨는지, 지킨다면 왜 반박이 틀렸는지 3~4문장으로 말하세요.`,'{"numbers":[최종 6개 숫자],"changed":true또는false,"text":"발언 내용"}'));
+    MEM.forEach((m,i)=>{const a=A3[i];R3[m.id]={nums:fix6(a.numbers),text:(a.changed?'(번호 수정) ':'(번호 유지) ')+String(a.text||'')};addMsg(m,R3[m.id].text,R3[m.id].nums);});
     const t3=MEM.map(m=>`- ${m.name}: [${R3[m.id].nums.join(', ')}] ${R3[m.id].text}`).join('\n');
     addRound('사회자 정리 · 최종 결정');
     setTyping('🎙️ 사회자가 토론을 정리하는 중…');
