@@ -5324,13 +5324,13 @@ function openFault(pre){
       const l=lines.find(x=>x.id===sel.value);const t=lgtTime(lgT.value)||lgtTime(ta.value);
       if(t&&!lgT.value)lgT.value=`${t.y}.${p2(t.mo)}.${p2(t.d)} ${p2(t.h)}:${p2(t.mi)}:${p2(t.s)}`;
       if(l.towers.filter(d=>d.gps&&d.gps.length===2).length<2){lgR.textContent='이 선로는 철탑 위치(GPS)가 2기 이상 찍혀 있어야 해요.';return;}
-      let raw=lgP.value.trim();
+      let raw=lgP.value.trim(),raw1='';   // v21.97: raw1을 바깥에 — 붙여넣기만 할 때 멈추던 문제
       if(!raw){if(!t){lgR.textContent='고장 시각을 넣어 주세요 (메시지를 붙여넣었으면 그 안의 일시를 읽어요).';return;}
         const key=lgK.value.trim();if(!key){lgR.textContent='기상청 API허브 인증키를 넣어 주세요.';return;}
         lsSet('tower3d-kmakey',key);lgR.textContent='기상청에서 낙뢰를 받는 중…';
         const U=f=>`https://apihub.kma.go.kr/api/typ01/url/${f}&authKey=${encodeURIComponent(key)}`;
         // v21.91: 원시자료(초 단위)가 안 되면 탐지자료(분 단위)로 — 어느 쪽이 막혔는지 알려 줌
-        let e1='',e2='',raw1='';
+        let e1='',e2='';
         try{raw=await lgtGet(U(`lgt_kma_nx1.php?tm1=${lgtStamp(t,-3)}&tm2=${lgtStamp(t,3)}&disp=0`));if(!lgtParse(raw).length){raw1=raw;raw='';}}catch(x){e1=x.message;raw='';}
         // v21.95: 탐지자료(lgt_pnt)는 위경도·반경(range)이 꼭 있어야 함 — 선로 중심 + 선로 끝까지 거리 + 3km
         if(!raw){try{const G=l.towers.filter(d=>d.gps&&d.gps.length===2).map(d=>d.gps);
