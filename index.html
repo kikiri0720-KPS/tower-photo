@@ -5331,10 +5331,14 @@ function openFault(pre){
         // v21.91: 원시자료(초 단위)가 안 되면 탐지자료(분 단위)로 — 어느 쪽이 막혔는지 알려 줌
         let e1='',e2='';
         try{raw=await lgtGet(U(`lgt_kma_nx1.php?tm1=${lgtStamp(t,-2)}&tm2=${lgtStamp(t,2)}&disp=1`));if(!lgtParse(raw).length)raw='';}catch(x){e1=x.message;raw='';}
-        if(!raw){try{raw=await lgtGet(U(`lgt_pnt.php?tm=${lgtStamp(t,0)}&itv=3&dtm=3&gc=T&disp=0`));}catch(x){e2=x.message;}}
+        // v21.95: 탐지자료(lgt_pnt)는 위경도·반경(range)이 꼭 있어야 함 — 선로 중심 + 선로 끝까지 거리 + 3km
+        if(!raw){try{const G=l.towers.filter(d=>d.gps&&d.gps.length===2).map(d=>d.gps);
+            const cLat=G.reduce((a,g)=>a+g[0],0)/G.length,cLon=G.reduce((a,g)=>a+g[1],0)/G.length;
+            const rKm=Math.ceil(Math.max(...G.map(g=>Math.hypot((g[0]-cLat)*110.574,(g[1]-cLon)*111.32*Math.cos(cLat*Math.PI/180))))+3);
+            raw=await lgtGet(U(`lgt_pnt.php?tm=${lgtStamp(t,2)}&itv=5&lon=${cLon.toFixed(4)}&lat=${cLat.toFixed(4)}&range=${rKm}&gc=T&disp=0`));}catch(x){e2=x.message;}}
         try{if(!raw&&(e1||e2))throw new Error(`원시자료 ${e1||'자료 없음'} · 탐지자료 ${e2||'자료 없음'}`);}
         catch(e){const app=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
-          lgR.textContent=app?`기상청 자료를 못 받았어요 (${e.message}). 403 = 그 API 활용신청이 안 됐거나 승인 전 · 연결 실패 = 기상청 서버나 인터넷 문제라 잠시 뒤 다시 눌러 보세요.`:'웹 브라우저에서는 기상청이 바로 연결을 막아요. 철탑3D 앱(APK)에서 하시거나, 기상자료개방포털 낙뢰관측 표를 복사해 아래 칸에 붙여넣어 주세요.';return;}}
+          lgR.textContent=app?`기상청 자료를 못 받았어요 (${e.message}). 403 = API허브에서 「1.4 낙뢰관측 조회(2015.04.01~)」·「2.1.3 특정 위경도 반경 낙뢰+번개」 활용신청이 안 됐거나 승인 전 · 401 = 인증키가 틀림 · 연결 실패 = 기상청 서버나 인터넷 문제라 잠시 뒤 다시 눌러 보세요.`:'웹 브라우저에서는 기상청이 바로 연결을 막아요. 철탑3D 앱(APK)에서 하시거나, 기상자료개방포털 낙뢰관측 표를 복사해 아래 칸에 붙여넣어 주세요.';return;}}
       const all=lgtParse(raw),fs=t?lgtSec(t):null;
       LGT=all.map(p=>{const n=lgtNear(l,p);if(!n)return null;return {...p,...n,dt:fs!=null&&p.sec!=null?Math.abs(p.sec-fs):null};})
         .filter(q=>q&&q.dist<=3000&&(q.dt==null||q.dt<=150))
@@ -5371,13 +5375,14 @@ function openFault(pre){
     const go=el('button','primary','📍 표시');go.type='button';
     go.onclick=()=>{const l=lines.find(x=>x.id===sel.value);
       const pts=[];[['A',A,KA],['B',B,KB]].forEach(([end,s,k])=>{const km=parseFloat(k.value);if(km>=0&&k.value!=='')pts.push({end,ss:s.value.trim()||(end==='A'?'기점':'종점'),km});});
-      if(!pts.length&&!LGT.length){say('표정 거리(km)를 넣거나 ⛈ 낙뢰 찾기를 해 주세요.');return;}
-      if(ambOn&&pts.length===1){const p0=pts[0];pts.length=0;pts.push({end:'A',ss:A.value.trim()||'기점',km:p0.km,amb:1},{end:'B',ss:B.value.trim()||'종점',km:p0.km,amb:1});}
+      // v21.95: 지중·인출 km를 지우거나 고친 것은 표정 거리가 없어도 먼저 저장
       // 선로에 변전소 이름·지중 길이 저장 (고칠 수 있는 사람만)
       const ua=parseFloat(UA.value),ub=parseFloat(UB.value),[a0,b0]=ssDef(l);
       if(canEdit()){let ch=false;const setK=(k,v)=>{if((l[k]??'')!==(v??'')){if(v===''||v==null||Number.isNaN(v))delete l[k];else l[k]=v;ch=true;}};
-        if(A.value.trim()!==a0)setK('ssA',A.value.trim());if(B.value.trim()!==b0)setK('ssB',B.value.trim());setK('ugA',ua>0?ua:'');setK('ugB',ub>0?ub:'');if(ch)save();}
+        if(A.value.trim()!==a0)setK('ssA',A.value.trim());if(B.value.trim()!==b0)setK('ssB',B.value.trim());setK('ugA',ua>0?ua:'');setK('ugB',ub>0?ub:'');if(ch){save();if(!pts.length&&!LGT.length){say('지중·인출 km를 고쳐 저장했어요.');return;}}}
       else{l.ugA=ua>0?ua:undefined;l.ugB=ub>0?ub:undefined;}
+      if(!pts.length&&!LGT.length){say('표정 거리(km)를 넣거나 ⛈ 낙뢰 찾기를 해 주세요.');return;}
+      if(ambOn&&pts.length===1){const p0=pts[0];pts.length=0;pts.push({end:'A',ss:A.value.trim()||'기점',km:p0.km,amb:1},{end:'B',ss:B.value.trim()||'종점',km:p0.km,amb:1});}
       FAULT={lineId:l.id,err:ERR,pts:pts.map(p=>({...p,d:faultD(l,p.end,p.km)})),lgt:LGT.filter(q=>q.i!=null).map(q=>({...q,...lgtNear(l,q)})),t:lgT.value};
       close();if(curId!==l.id){curId=l.id;lineSel.value=l.id;lsSet('tower3d-cur',curId);selT=null;card.hidden=true;}
       build();faultBox();setTimeout(faultFly,60);};
