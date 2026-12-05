@@ -5251,10 +5251,13 @@ function lgtTime(txt){   // '2026. 12. 05 20:05:54' · '2026-12-05 20:05:54' · 
 const p2=n=>String(n).padStart(2,'0');
 const lgtStamp=(t,addMin)=>{const d=new Date(Date.UTC(t.y,t.mo-1,t.d,t.h,t.mi+(addMin||0)));return `${d.getUTCFullYear()}${p2(d.getUTCMonth()+1)}${p2(d.getUTCDate())}${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}`;};
 const lgtSec=t=>t.h*3600+t.mi*60+(t.s||0);
-async function lgtGet(url){
-  const C=window.Capacitor;
-  try{const H=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.CapacitorHttp;
-    if(H){const r=await H.request({url,method:'GET',responseType:'text',connectTimeout:15000,readTimeout:20000});if(r.status>=400)throw new Error('기상청 응답 '+r.status);return typeof r.data==='string'?r.data:JSON.stringify(r.data);}}catch(e){if(/기상청/.test(e.message))throw e;}
+async function lgtGet(url){   // v21.94: 앱에서는 기기에서 직접 요청 — 실패하면 한 번 더, 진짜 이유를 그대로 알려 줌
+  const C=window.Capacitor,H=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.CapacitorHttp;
+  if(H){let last;
+    for(let k=0;k<2;k++){try{const r=await H.request({url,method:'GET',responseType:'text',connectTimeout:20000,readTimeout:30000});
+        if(r.status>=400)throw new Error('기상청 응답 '+r.status);return typeof r.data==='string'?r.data:JSON.stringify(r.data);}
+      catch(e){last=e;if(/기상청 응답 4/.test(e.message))break;await new Promise(z=>setTimeout(z,1500));}}
+    throw new Error(/기상청/.test(last.message)?last.message:'연결 실패('+(last.message||'시간 초과')+')');}
   const r=await fetch(url);if(!r.ok)throw new Error('기상청 응답 '+r.status);return await r.text();}
 // 기상청 글자(CSV·JSON) 또는 기상자료개방포털 표를 붙여넣은 글 → [{lat,lng,sec,txt,err,cloud,ka}]
 function lgtParse(txt){
@@ -5331,7 +5334,7 @@ function openFault(pre){
         if(!raw){try{raw=await lgtGet(U(`lgt_pnt.php?tm=${lgtStamp(t,0)}&itv=3&dtm=3&gc=T&disp=0`));}catch(x){e2=x.message;}}
         try{if(!raw&&(e1||e2))throw new Error(`원시자료 ${e1||'자료 없음'} · 탐지자료 ${e2||'자료 없음'}`);}
         catch(e){const app=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
-          lgR.textContent=app?`기상청 자료를 못 받았어요 (${e.message}). 403이면 그 API의 활용신청이 안 됐거나 아직 승인 전이에요 — API허브 마이페이지에서 낙뢰 원시자료·탐지자료 신청 상태를 확인해 주세요.`:'웹 브라우저에서는 기상청이 바로 연결을 막아요. 철탑3D 앱(APK)에서 하시거나, 기상자료개방포털 낙뢰관측 표를 복사해 아래 칸에 붙여넣어 주세요.';return;}}
+          lgR.textContent=app?`기상청 자료를 못 받았어요 (${e.message}). 403 = 그 API 활용신청이 안 됐거나 승인 전 · 연결 실패 = 기상청 서버나 인터넷 문제라 잠시 뒤 다시 눌러 보세요.`:'웹 브라우저에서는 기상청이 바로 연결을 막아요. 철탑3D 앱(APK)에서 하시거나, 기상자료개방포털 낙뢰관측 표를 복사해 아래 칸에 붙여넣어 주세요.';return;}}
       const all=lgtParse(raw),fs=t?lgtSec(t):null;
       LGT=all.map(p=>{const n=lgtNear(l,p);if(!n)return null;return {...p,...n,dt:fs!=null&&p.sec!=null?Math.abs(p.sec-fs):null};})
         .filter(q=>q&&q.dist<=3000&&(q.dt==null||q.dt<=150))
