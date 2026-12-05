@@ -5336,7 +5336,9 @@ function openFault(pre){
       LGT=all.map(p=>{const n=lgtNear(l,p);if(!n)return null;return {...p,...n,dt:fs!=null&&p.sec!=null?Math.abs(p.sec-fs):null};})
         .filter(q=>q&&q.dist<=3000&&(q.dt==null||q.dt<=150))
         .sort((a,b)=>((a.dt??60)*40+a.dist+(a.cloud?2000:0))-((b.dt??60)*40+b.dist+(b.cloud?2000:0))).slice(0,5);
-      lgShow();if(!LGT.length)lgR.textContent=all.length?`낙뢰 ${all.length}개를 받았지만 선로 3km 안·고장 시각 ±2분 안에는 없어요.`:'그 시간대 낙뢰 자료가 없어요 (자료가 늦게 올라올 수 있어요).';
+      lgShow();if(!LGT.length){const near=all.map(p=>lgtNear(l,p)).filter(Boolean).sort((a,b)=>a.dist-b.dist)[0];
+        lgR.textContent=all.length?`고장 시각 앞뒤 2분 동안 낙뢰 ${all.length}개를 받았지만 선로 3km 안에는 없어요${near?` (가장 가까운 것 ${(near.dist/1000).toFixed(1)}km)`:''}. 낙뢰가 아닌 다른 원인일 수도 있어요.`
+          :`기상청에 그 시간대 낙뢰 기록이 아직 없어요. 낙뢰 자료는 보통 늦게 올라와서, 30분~1시간 뒤 다시 눌러 보세요.${raw&&raw.length>30&&!/^\s*[\[{]/.test(raw)?' (기상청 답: '+raw.trim().slice(0,60)+'…)':''}`;}
       else say(`선로 가까운 낙뢰 ${LGT.length}개 — 맨 위가 가장 유력해요. [📍 표시]를 누르세요.`);};
     const inp=(ph,v,w)=>{const i=document.createElement('input');i.type=ph==='km'?'number':'text';if(ph==='km'){i.inputMode='decimal';i.step='0.01';i.min='0';}i.placeholder=ph;i.value=v==null?'':v;i.style.cssText=`width:${w||'100%'}`;return i;};
     let A,B,UA,UB,KA,KB,AMB=null,ERR=FAULT?FAULT.err:0.5,ambOn=!!(FAULT&&FAULT.pts.some(p=>p.amb));
