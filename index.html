@@ -5185,8 +5185,16 @@ function faultBox(){
   let b=document.getElementById('faultBox');
   if(!FAULT){if(b)b.remove();return;}
   const l=lines.find(x=>x.id===FAULT.lineId);if(!l){FAULT=null;if(b)b.remove();return;}
-  if(!b){b=document.createElement('div');b.id='faultBox';b.className='lot3';b.style.top='auto';b.style.bottom='calc(150px + env(safe-area-inset-bottom,0px))';document.body.appendChild(b);
+  if(!b){b=document.createElement('div');b.id='faultBox';b.className='lot3';b.style.top='auto';b.style.bottom='calc(150px + env(safe-area-inset-bottom,0px))';b.style.maxHeight='46vh';b.style.overflowY='auto';document.body.appendChild(b);
+    // v21.92: 고장점 창 — 제목줄(⠿)을 끌어서 옮기기 · ▾ 접기/펼치기
+    {let drag=null;
+      b.addEventListener('pointerdown',ev=>{if(!ev.target.closest('.fbgrip'))return;const r=b.getBoundingClientRect();drag={dx:ev.clientX-r.left,dy:ev.clientY-r.top,id:ev.pointerId};try{b.setPointerCapture(ev.pointerId);}catch(e){}ev.preventDefault();});
+      b.addEventListener('pointermove',ev=>{if(!drag||ev.pointerId!==drag.id)return;const W=innerWidth,H=innerHeight,r=b.getBoundingClientRect();
+        const x=Math.max(4,Math.min(W-r.width-4,ev.clientX-drag.dx)),y=Math.max(4,Math.min(H-48,ev.clientY-drag.dy));
+        Object.assign(b.style,{left:x+'px',top:y+'px',right:'auto',bottom:'auto',margin:'0',width:r.width+'px'});});
+      const end=ev=>{if(drag&&ev.pointerId===drag.id)drag=null;};b.addEventListener('pointerup',end);b.addEventListener('pointercancel',end);}
     b.addEventListener('click',ev=>{const x=ev.target.closest('[data-fb]');if(!x)return;
+      if(x.dataset.fb==='fold'){lsSet('tower3d-fbmin',lsGet('tower3d-fbmin')==='1'?'':'1');faultBox();return;}
       if(x.dataset.fb==='clear'){FAULT=null;faultBox();build();}
       if(x.dataset.fb==='fly')faultFly();
       if(x.dataset.fb==='edit')openFault();
@@ -5199,7 +5207,13 @@ function faultBox(){
     both=Math.abs(gap)>Math.max(800,sum*.05)
       ?`<div class="lotw">양쪽 거리 합 ${(sum/1000).toFixed(2)}km ≠ 앱 선로 길이 ${(F.total/1000).toFixed(2)}km (${gap>0?'앱에 없는 구간 '+(gap/1000).toFixed(1)+'km — 지중·인출 km에 넣으면 맞아요':'앱 경간이 실제보다 김'}) · 가까운 ${esc(near.ss)} 쪽 값(${near.km}km)이 더 정확해요</div>`
       :`<div class="lotw">양쪽 표정 차이 ${Math.round(Math.abs(p.d-q.d))}m · 두 지점 사이가 유력</div>`;}
-  b.innerHTML=`<button type="button" class="lot3x" data-fb="clear" aria-label="고장점 지우기">×</button><div class="lotpop"><span class="lotj">⚡ 고장점 · ${esc(LN(l))}</span>${rows}${both}${lrows}${faultInfo(l).src==='경간'?`<div class="lotw">💡 이 선로 기별대장 엑셀(누계경간·구간)을 📥 엑셀로 고치기로 넣으면 방향·거리가 정확해져요</div>`:''}<span class="lotll">거리 기준: ${faultInfo(l).src}${l.ugA||l.ugB?` · 지중·인출 ${l.ugA||0}/${l.ugB||0}km`:''}</span>
+  const MIN=lsGet('tower3d-fbmin')==='1',head=`<button type="button" class="lot3x" data-fb="clear" aria-label="고장점 지우기">×</button><button type="button" class="lot3x" data-fb="fold" style="right:34px;font-size:16px" aria-label="${MIN?'펼치기':'접기'}">${MIN?'▴':'▾'}</button>`,
+    title=`<span class="lotj fbgrip" style="cursor:move;touch-action:none;user-select:none;padding-right:44px">⠿ ⚡ 고장점 · ${esc(LN(l))}</span>`;
+  if(MIN){const q=(FAULT.lgt||[])[0],f0=FAULT.pts[0];
+    const one=q?`⛈ ${esc(q.where.split(' · ')[0])} · 선로에서 ${Math.round(q.dist)}m`:f0?`⚡ ${esc(faultWhere(l,f0.d).txt.replace(/<[^>]+>/g,'').split(' · ')[0])}`:'';
+    b.style.maxHeight='';b.innerHTML=`${head}<div class="lotpop">${title}<div class="lotr">${one}</div><div style="display:flex;gap:6px;margin-top:6px"><button class="ghost" type="button" data-fb="fly">📍 가 보기</button><button class="ghost" type="button" data-fb="fold">▴ 펼치기</button></div></div>`;return;}
+  b.style.maxHeight='46vh';
+  b.innerHTML=`${head}<div class="lotpop">${title}${rows}${both}${lrows}${faultInfo(l).src==='경간'?`<div class="lotw">💡 이 선로 기별대장 엑셀(누계경간·구간)을 📥 엑셀로 고치기로 넣으면 방향·거리가 정확해져요</div>`:''}<span class="lotll">거리 기준: ${faultInfo(l).src}${l.ugA||l.ugB?` · 지중·인출 ${l.ugA||0}/${l.ugB||0}km`:''}</span>
     <div style="display:flex;gap:6px;margin-top:6px"><button class="ghost" type="button" data-fb="fly">📍 가 보기</button><button class="ghost" type="button" data-fb="edit">✏ 고치기</button><button class="ghost" type="button" data-fb="swap" title="No.1 쪽·끝 쪽 변전소를 서로 바꿈">⇄ 변전소</button><button class="ghost" type="button" data-fb="clear">지우기</button></div></div>`;
 }
 function faultFly(){if(!FAULT)return;const l=cur();if(!l||l.id!==FAULT.lineId)return;const fp=FAULT.pts.length?(FAULT.pts.length===2&&!FAULT.pts[0].amb?(FAULT.pts[0].km<=FAULT.pts[1].km?FAULT.pts[0]:FAULT.pts[1]):FAULT.pts[0]):(FAULT.lgt&&FAULT.lgt[0]);if(!fp)return;const w=faultWhere(l,fp.d),i=Math.max(0,Math.min(towers.length-1,w.i));const t=towers[i],t2=towers[Math.min(towers.length-1,i+1)];if(!t)return;const tg=new T.Vector3((t.x+t2.x)/2,(t.y+t2.y)/2+t.H*.6,(t.z+t2.z)/2),D=Math.max(550,(FAULT.err||0)*1400);
