@@ -5167,6 +5167,18 @@ function faultRedraw(){
     const out=f.d<cum[0]||f.d>cum[n-1];
     lab(`${f.amb?'❓':'⚡'} ${f.ss} ${f.km}km${out?' (범위 밖)':''}`,new T.Vector3(p.x,p.y+60+ii*12,p.z));
   });
+  // v21.90: ⛈ 낙뢰 — 실제 떨어진 자리(노란 기둥)와 선로 위 가장 가까운 점(노란 공)
+  (FAULT.lgt||[]).forEach((q,ii)=>{
+    const yel=new T.MeshBasicMaterial({color:0xffc400,transparent:true,opacity:.95,depthTest:false});
+    const on=P(q.d);let x=on.x,z=on.z;
+    if(G&&G.fromLL){const r=G.fromLL(q.lat,q.lng);if(r&&isFinite(r[0])){x=r[0];z=r[1];}}
+    const gy=terrH(x,z);tube(new T.Vector3(x,gy,z),new T.Vector3(x,gy+260,z),2.4,yel);
+    const s2=new T.Mesh(new T.SphereGeometry(8,16,12),yel);s2.position.copy(on);s2.renderOrder=10;g.add(s2);
+    if(Math.hypot(on.x-x,on.z-z)>5)tube(new T.Vector3(x,on.y,z),on,1.2,yel);
+    const c=document.createElement('canvas'),cx2=c.getContext('2d');c.width=512;c.height=96;cx2.fillStyle='rgba(230,160,0,.95)';cx2.fillRect(0,0,512,96);cx2.fillStyle='#111';cx2.font='bold 40px sans-serif';cx2.textAlign='center';cx2.textBaseline='middle';
+    cx2.fillText(`⛈ ${lgtClock(q.sec).slice(0,8)} · ${Math.round(q.dist)}m`,256,50);
+    const sp=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),depthTest:false,sizeAttenuation:false}));sp.scale.set(.2,.0375,1);sp.position.set(x,gy+280+ii*14,z);sp.renderOrder=11;g.add(sp);
+  });
   world.add(g);
 }
 function faultBox(){
@@ -5181,15 +5193,16 @@ function faultBox(){
       if(x.dataset.fb==='swap'&&FAULT){const L=lines.find(y=>y.id===FAULT.lineId);if(!L)return;const [a,b]=ssDef(L);L.ssA=b;L.ssB=a;[L.ugA,L.ugB]=[L.ugB,L.ugA];if(L.ugA==null)delete L.ugA;if(L.ugB==null)delete L.ugB;
         FAULT.pts.forEach(p=>{if(p.amb){p.ss=p.end==='A'?b:a;}else{p.end=p.end==='A'?'B':'A';}p.d=faultD(L,p.end,p.km);});if(canEdit())save();build();faultBox();say(`${NO(L.towers[0].label).replace(/<[^>]+>/g,'')} 쪽 = ${b} S/S, 끝 쪽 = ${a} S/S 로 바꿨어요`);}});}
   const e=FAULT.err||0,rows=FAULT.pts.map(f=>`<div class="lotr"><b>${f.amb?'❓ ':''}${esc(f.ss)} S/S ${f.km}km${f.amb?' 기준이면':''}</b> → ${esc(faultWhere(l,f.d).txt.replace(/<[^>]+>/g,''))}${e?`<br>오차 ±${e}km 범위: ${esc(faultRangeTxt(l,f.d-e*1000,f.d+e*1000).replace(/<[^>]+>/g,''))}`:''}</div>`).join('');
+  const lrows=(FAULT.lgt||[]).map(q=>`<div class="lotr"><b>⛈ 낙뢰 ${lgtClock(q.sec)}${q.dt!=null?` (고장과 ${q.dt<0.05?'같은 시각':q.dt.toFixed(1)+'초 차이'})`:''}</b> → ${esc(q.where)}<br>선로에서 ${Math.round(q.dist)}m${q.err?` · 위치 오차 ±${q.err}km`:''}${q.ka?` · ${Math.abs(q.ka)}kA`:''}${q.cloud?' · 구름방전':''}</div>`).join('');
   const two=FAULT.pts.length===2&&!FAULT.pts[0].amb;let both='';
   if(two){const [p,q]=FAULT.pts,F=faultInfo(l),sum=(p.km+q.km)*1000,gap=sum-F.total,near=p.km<=q.km?p:q;
     both=Math.abs(gap)>Math.max(800,sum*.05)
       ?`<div class="lotw">양쪽 거리 합 ${(sum/1000).toFixed(2)}km ≠ 앱 선로 길이 ${(F.total/1000).toFixed(2)}km (${gap>0?'앱에 없는 구간 '+(gap/1000).toFixed(1)+'km — 지중·인출 km에 넣으면 맞아요':'앱 경간이 실제보다 김'}) · 가까운 ${esc(near.ss)} 쪽 값(${near.km}km)이 더 정확해요</div>`
       :`<div class="lotw">양쪽 표정 차이 ${Math.round(Math.abs(p.d-q.d))}m · 두 지점 사이가 유력</div>`;}
-  b.innerHTML=`<button type="button" class="lot3x" data-fb="clear" aria-label="고장점 지우기">×</button><div class="lotpop"><span class="lotj">⚡ 고장점 · ${esc(LN(l))}</span>${rows}${both}${faultInfo(l).src==='경간'?`<div class="lotw">💡 이 선로 기별대장 엑셀(누계경간·구간)을 📥 엑셀로 고치기로 넣으면 방향·거리가 정확해져요</div>`:''}<span class="lotll">거리 기준: ${faultInfo(l).src}${l.ugA||l.ugB?` · 지중·인출 ${l.ugA||0}/${l.ugB||0}km`:''}</span>
+  b.innerHTML=`<button type="button" class="lot3x" data-fb="clear" aria-label="고장점 지우기">×</button><div class="lotpop"><span class="lotj">⚡ 고장점 · ${esc(LN(l))}</span>${rows}${both}${lrows}${faultInfo(l).src==='경간'?`<div class="lotw">💡 이 선로 기별대장 엑셀(누계경간·구간)을 📥 엑셀로 고치기로 넣으면 방향·거리가 정확해져요</div>`:''}<span class="lotll">거리 기준: ${faultInfo(l).src}${l.ugA||l.ugB?` · 지중·인출 ${l.ugA||0}/${l.ugB||0}km`:''}</span>
     <div style="display:flex;gap:6px;margin-top:6px"><button class="ghost" type="button" data-fb="fly">📍 가 보기</button><button class="ghost" type="button" data-fb="edit">✏ 고치기</button><button class="ghost" type="button" data-fb="swap" title="No.1 쪽·끝 쪽 변전소를 서로 바꿈">⇄ 변전소</button><button class="ghost" type="button" data-fb="clear">지우기</button></div></div>`;
 }
-function faultFly(){if(!FAULT)return;const l=cur();if(!l||l.id!==FAULT.lineId)return;const fp=FAULT.pts.length===2&&!FAULT.pts[0].amb?(FAULT.pts[0].km<=FAULT.pts[1].km?FAULT.pts[0]:FAULT.pts[1]):FAULT.pts[0];const w=faultWhere(l,fp.d),i=Math.max(0,Math.min(towers.length-1,w.i));const t=towers[i],t2=towers[Math.min(towers.length-1,i+1)];if(!t)return;const tg=new T.Vector3((t.x+t2.x)/2,(t.y+t2.y)/2+t.H*.6,(t.z+t2.z)/2),D=Math.max(550,(FAULT.err||0)*1400);
+function faultFly(){if(!FAULT)return;const l=cur();if(!l||l.id!==FAULT.lineId)return;const fp=FAULT.pts.length?(FAULT.pts.length===2&&!FAULT.pts[0].amb?(FAULT.pts[0].km<=FAULT.pts[1].km?FAULT.pts[0]:FAULT.pts[1]):FAULT.pts[0]):(FAULT.lgt&&FAULT.lgt[0]);if(!fp)return;const w=faultWhere(l,fp.d),i=Math.max(0,Math.min(towers.length-1,w.i));const t=towers[i],t2=towers[Math.min(towers.length-1,i+1)];if(!t)return;const tg=new T.Vector3((t.x+t2.x)/2,(t.y+t2.y)/2+t.H*.6,(t.z+t2.z)/2),D=Math.max(550,(FAULT.err||0)*1400);
   const hx=t2.x-t.x,hz=t2.z-t.z,hl=Math.hypot(hx,hz)||1;flyTo(new T.Vector3(tg.x-hz/hl*D*.9,tg.y+D*.6,tg.z+hx/hl*D*.9),tg);}
 // 메시지 읽기: 고장선로 · '○○S/S … 17.5km'
 function faultParse(txt){
@@ -5211,6 +5224,66 @@ function faultParse(txt){
       r.km.push({ss:(m2||sm||[,''])[1],km:+x[1],ry});});});
   return r;
 }
+
+// ── v21.90: ⛈ 낙뢰 찾기 — 고장 시각 앞뒤 기상청 낙뢰(위경도·초 단위)를 받아, 선로에서 가까운 낙뢰를 경간에 표시 ──
+//   기상청 API허브(apihub.kma.go.kr) 인증키 필요 · 앱(APK)에서는 기기에서 바로 요청(CapacitorHttp), 웹은 기상청이 막으면 붙여넣기로
+const KMA_KEY=()=>lsGet('tower3d-kmakey')||'';
+function lgtTime(txt){   // '2026. 12. 05 20:05:54' · '2026-12-05 20:05:54' · '12/05 20:05'
+  const s=String(txt||'');let m=s.match(/(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})\s*일?\s*(\d{1,2})\s*[:시]\s*(\d{2})(?:\s*[:분]\s*(\d{2}))?/);
+  if(m)return {y:+m[1],mo:+m[2],d:+m[3],h:+m[4],mi:+m[5],s:+(m[6]||0)};
+  m=s.match(/(\d{1,2})\s*[\/월]\s*(\d{1,2})\s*일?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if(m){const n=new Date();return {y:n.getFullYear(),mo:+m[1],d:+m[2],h:+m[3],mi:+m[4],s:+(m[5]||0)};}
+  return null;}
+const p2=n=>String(n).padStart(2,'0');
+const lgtStamp=(t,addMin)=>{const d=new Date(Date.UTC(t.y,t.mo-1,t.d,t.h,t.mi+(addMin||0)));return `${d.getUTCFullYear()}${p2(d.getUTCMonth()+1)}${p2(d.getUTCDate())}${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}`;};
+const lgtSec=t=>t.h*3600+t.mi*60+(t.s||0);
+async function lgtGet(url){
+  const C=window.Capacitor;
+  try{const H=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.CapacitorHttp;
+    if(H){const r=await H.request({url,method:'GET',responseType:'text',connectTimeout:15000,readTimeout:20000});if(r.status>=400)throw new Error('기상청 응답 '+r.status);return typeof r.data==='string'?r.data:JSON.stringify(r.data);}}catch(e){if(/기상청/.test(e.message))throw e;}
+  const r=await fetch(url);if(!r.ok)throw new Error('기상청 응답 '+r.status);return await r.text();}
+// 기상청 글자(CSV·JSON) 또는 기상자료개방포털 표를 붙여넣은 글 → [{lat,lng,sec,txt,err,cloud,ka}]
+function lgtParse(txt){
+  const out=[],s=String(txt||'').trim();if(!s)return out;
+  const inLon=v=>v>=124&&v<=132.5,inLat=v=>v>=32.5&&v<=39.5;
+  const tsec=v=>{v=String(v);let m=v.match(/^(\d{1,2}):(\d{2}):(\d{2}(?:\.\d+)?)$/);if(m)return +m[1]*3600+ +m[2]*60+ +m[3];
+    m=v.match(/^(\d{2})(\d{2})(\d{2}(?:\.\d+)?)$/);if(m&&+m[1]<24)return +m[1]*3600+ +m[2]*60+ +m[3];
+    m=v.match(/^\d{8}(\d{2})(\d{2})(\d{2})?$/);if(m)return +m[1]*3600+ +m[2]*60+ +(m[3]||0);return null;};
+  const push=o=>{if(o&&inLat(o.lat)&&inLon(o.lng))out.push(o);};
+  // JSON
+  if(/^[\[{]/.test(s)){try{let j=JSON.parse(s);const arr=Array.isArray(j)?j:(Object.values(j).find(Array.isArray)||(j.response&&j.response.body&&j.response.body.items&&[].concat(j.response.body.items.item||[]))||[]);
+      arr.forEach(o=>{const k=Object.keys(o),g=re=>{const x=k.find(n=>re.test(n));return x==null?null:o[x];};
+        const tv=g(/^time$|^tm$|time/i),ns=g(/nsfrac/i);let sec=tsec(tv);if(sec!=null&&ns!=null&&!/\./.test(String(tv)))sec+=(+ns||0)/1e9;
+        push({lat:+g(/lat/i),lng:+g(/lon/i),sec,err:+g(/error/i)||0,ka:+g(/intens|^st$/i)||0,cloud:/^(2|C)$/i.test(String(g(/type|^t$/i)||''))});});
+      if(out.length)return out;}catch(e){}}
+  // 글자 줄: 머리줄(# …)에 이름이 있으면 그 순서, 없으면 숫자 범위로 짐작
+  const L=s.split(/\r?\n/);let head=null;
+  L.forEach(ln=>{const t=ln.trim();if(!t)return;
+    if(t[0]==='#'){const h=t.replace(/^#+/,'').trim().split(/[\s,]+/);if(h.some(x=>/lon/i.test(x))&&h.some(x=>/lat/i.test(x)))head=h.map(x=>x.toLowerCase());return;}
+    const f=t.split(t.includes(',')?/\s*,\s*/:/\s+/);
+    let o=null;
+    if(head&&f.length>=head.length-1){const g=re=>{const i=head.findIndex(n=>re.test(n));return i<0?null:f[i];};
+      let sec=tsec(g(/^time$|^tm$/));const ns=g(/nsfrac/);if(sec!=null&&ns!=null&&!/\./.test(String(g(/^time$/)||'')))sec+=(+ns||0)/1e9;
+      o={lat:+g(/lat/),lng:+g(/lon/),sec,err:+g(/error/)||0,ka:+g(/intens|^st$/)||0,cloud:/^(2|C)$/i.test(String(g(/^type$|^t$/)||''))};}
+    if(!o||!inLat(o.lat)||!inLon(o.lng)){
+      const nums=f.map(x=>+x);const lng=nums.find(inLon),lat=nums.find(v=>inLat(v)&&v!==lng);
+      let sec=null;for(const x of f){if(/:/.test(x)||/^\d{6}(\.\d+)?$/.test(x)&&+x.slice(0,2)<24&&f.indexOf(x)>0){sec=tsec(x);if(sec!=null)break;}}
+      if(sec==null){const tm=f.find(x=>/^\d{12,14}$/.test(x));if(tm)sec=tsec(tm);}
+      const dt=t.match(/(\d{1,2}):(\d{2}):(\d{2}(?:\.\d+)?)/);if(dt)sec=+dt[1]*3600+ +dt[2]*60+ +dt[3];
+      o={lat,lng,sec,err:0,ka:0,cloud:/구름|운간|cloud/i.test(t)};}
+    push(o);});
+  return out;}
+// 낙뢰 한 점 → 이 선로에서 가장 가까운 곳 (위치 찍힌 철탑끼리 이은 선 기준)
+function lgtNear(l,p){
+  const T0=l.towers,idx=T0.map((d,i)=>d.gps&&d.gps.length===2?i:-1).filter(i=>i>=0);if(idx.length<2)return null;
+  const kx=111320*Math.cos(p.lat*Math.PI/180),kz=110574,xy=g=>[(g[1]-p.lng)*kx,(g[0]-p.lat)*kz];
+  let best=null;
+  for(let k=0;k<idx.length-1;k++){const i=idx[k],j=idx[k+1];const A=xy(T0[i].gps),B=xy(T0[j].gps);const vx=B[0]-A[0],vy=B[1]-A[1],L2=vx*vx+vy*vy||1;
+    let u=-(A[0]*vx+A[1]*vy)/L2;u=Math.max(0,Math.min(1,u));const dx=A[0]+vx*u,dy=A[1]+vy*u,dist=Math.hypot(dx,dy);
+    if(!best||dist<best.dist)best={i,j,u,dist};}
+  const cum=faultSpans(l);best.d=cum[best.i]+(cum[best.j]-cum[best.i])*best.u;best.where=faultWhere(l,best.d).txt.replace(/<[^>]+>/g,'');
+  return best;}
+const lgtClock=sec=>sec==null?'':`${p2(Math.floor(sec/3600))}:${p2(Math.floor(sec%3600/60))}:${(sec%60).toFixed(1).padStart(4,'0')}`;
 function openFault(pre){
   seqModal((bx,close)=>{
     bx.append(el('p',null,'⚡ 고장점 표시'));
@@ -5219,6 +5292,35 @@ function openFault(pre){
     const sel=document.createElement('select');sel.style.cssText='width:100%;margin-top:8px';lines.forEach(l=>{const o=document.createElement('option');o.value=l.id;o.textContent=LN(l);sel.append(o);});
     sel.value=(FAULT&&FAULT.lineId)||(cur()&&cur().id)||lines[0].id;bx.append(sel);
     const f=el('div');bx.append(f);
+    // v21.90: ⛈ 낙뢰 찾기
+    let LGT=(FAULT&&FAULT.lgt)||[];const lg=el('div');lg.style.cssText='margin-top:10px;padding-top:8px;border-top:1px dashed var(--line,#ccc)';bx.append(lg);
+    const lgT=document.createElement('input');lgT.type='text';lgT.placeholder='고장 시각 (예: 2026.12.05 20:05:54)';lgT.style.cssText='width:100%';
+    if(FAULT&&FAULT.t)lgT.value=FAULT.t;
+    const lgK=document.createElement('input');lgK.type='password';lgK.placeholder='기상청 API허브 인증키 (한 번만)';lgK.value=KMA_KEY();lgK.style.cssText='width:100%;margin-top:6px';
+    const lgP=document.createElement('textarea');lgP.rows=2;lgP.placeholder='(키가 없거나 웹에서 막히면) 기상자료개방포털 낙뢰관측 표를 복사해 붙여넣기';lgP.style.cssText='width:100%;margin-top:6px;font:13px var(--ui);padding:6px;border-radius:8px;border:1px solid var(--line,#ccc)';
+    const lgR=el('div');lgR.style.cssText='margin-top:6px;font-size:13px';
+    const lgB=el('button','ghost','⛈ 낙뢰 찾기');lgB.type='button';
+    lg.append(el('p',null,'⛈ 낙뢰 찾기'),el('p','note','고장 시각 앞뒤 2분 동안 선로 3km 안에 떨어진 낙뢰를 기상청 자료에서 찾아, 가장 가까운 경간에 노란색으로 표시해요. 철탑 위치(GPS)가 찍힌 선로만 돼요.'),lgT,lgK,lgP,lgB,lgR);
+    const lgShow=()=>{lgR.innerHTML=LGT.length?LGT.map((q,i)=>`<div style="padding:4px 0;border-bottom:1px solid var(--line,#eee)">${i===0?'🎯 ':''}<b>${lgtClock(q.sec)}</b>${q.dt!=null?` · 고장과 ${q.dt.toFixed(1)}초`:''} · 선로에서 <b>${Math.round(q.dist)}m</b><br>${esc(q.where)}${q.cloud?' · 구름방전':''}</div>`).join(''):'';};lgShow();
+    lgB.onclick=async()=>{
+      const l=lines.find(x=>x.id===sel.value);const t=lgtTime(lgT.value)||lgtTime(ta.value);
+      if(t&&!lgT.value)lgT.value=`${t.y}.${p2(t.mo)}.${p2(t.d)} ${p2(t.h)}:${p2(t.mi)}:${p2(t.s)}`;
+      if(l.towers.filter(d=>d.gps&&d.gps.length===2).length<2){lgR.textContent='이 선로는 철탑 위치(GPS)가 2기 이상 찍혀 있어야 해요.';return;}
+      let raw=lgP.value.trim();
+      if(!raw){if(!t){lgR.textContent='고장 시각을 넣어 주세요 (메시지를 붙여넣었으면 그 안의 일시를 읽어요).';return;}
+        const key=lgK.value.trim();if(!key){lgR.textContent='기상청 API허브 인증키를 넣어 주세요.';return;}
+        lsSet('tower3d-kmakey',key);lgR.textContent='기상청에서 낙뢰를 받는 중…';
+        const U=f=>`https://apihub.kma.go.kr/api/typ01/url/${f}&authKey=${encodeURIComponent(key)}`;
+        try{raw=await lgtGet(U(`lgt_kma_nx1.php?tm1=${lgtStamp(t,-2)}&tm2=${lgtStamp(t,2)}&disp=0&help=1`));
+          if(!lgtParse(raw).length){const mid=lgtStamp(t,0);raw=await lgtGet(U(`lgt_pnt.php?tm=${mid}&itv=3&dtm=3&gc=T&disp=0`));}}
+        catch(e){const app=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+          lgR.textContent=app?`기상청 자료를 못 받았어요 (${e.message}). 인증키와 API 활용신청(낙뢰)을 확인해 주세요.`:'웹 브라우저에서는 기상청이 바로 연결을 막아요. 철탑3D 앱(APK)에서 하시거나, 기상자료개방포털 낙뢰관측 표를 복사해 아래 칸에 붙여넣어 주세요.';return;}}
+      const all=lgtParse(raw),fs=t?lgtSec(t):null;
+      LGT=all.map(p=>{const n=lgtNear(l,p);if(!n)return null;return {...p,...n,dt:fs!=null&&p.sec!=null?Math.abs(p.sec-fs):null};})
+        .filter(q=>q&&q.dist<=3000&&(q.dt==null||q.dt<=150))
+        .sort((a,b)=>((a.dt??60)*40+a.dist+(a.cloud?2000:0))-((b.dt??60)*40+b.dist+(b.cloud?2000:0))).slice(0,5);
+      lgShow();if(!LGT.length)lgR.textContent=all.length?`낙뢰 ${all.length}개를 받았지만 선로 3km 안·고장 시각 ±2분 안에는 없어요.`:'그 시간대 낙뢰 자료가 없어요 (자료가 늦게 올라올 수 있어요).';
+      else say(`선로 가까운 낙뢰 ${LGT.length}개 — 맨 위가 가장 유력해요. [📍 표시]를 누르세요.`);};
     const inp=(ph,v,w)=>{const i=document.createElement('input');i.type=ph==='km'?'number':'text';if(ph==='km'){i.inputMode='decimal';i.step='0.01';i.min='0';}i.placeholder=ph;i.value=v==null?'':v;i.style.cssText=`width:${w||'100%'}`;return i;};
     let A,B,UA,UB,KA,KB,AMB=null,ERR=FAULT?FAULT.err:0.5,ambOn=!!(FAULT&&FAULT.pts.some(p=>p.amb));
     const draw=()=>{const l=lines.find(x=>x.id===sel.value);const [a,b]=ssDef(l);f.innerHTML='';
@@ -5235,7 +5337,7 @@ function openFault(pre){
     };
     sel.onchange=draw;draw();
     const rd=el('button','ghost','📄 메시지 읽기');rd.type='button';
-    rd.onclick=()=>{const r=faultParse(ta.value);if(r.line){sel.value=r.line.id;draw();}else if(r.name)say(`'${r.name}' 선로를 앱에서 못 찾았어요. 선로를 직접 고르세요.`);
+    rd.onclick=()=>{const r=faultParse(ta.value);{const t=lgtTime(ta.value);if(t)lgT.value=`${t.y}.${p2(t.mo)}.${p2(t.d)} ${p2(t.h)}:${p2(t.mi)}:${p2(t.s)}`;}if(r.line){sel.value=r.line.id;draw();}else if(r.name)say(`'${r.name}' 선로를 앱에서 못 찾았어요. 선로를 직접 고르세요.`);
       const l=lines.find(x=>x.id===sel.value),[a,b]=ssDef(l);
       if(r.ss.length>=2&&!l.ssA&&!l.ssB){const ia=r.ss.findIndex(x=>ssKey(x)===ssKey(a)),ib=r.ss.findIndex(x=>ssKey(x)===ssKey(b));if(ia<0&&ib<0){A.value=r.ss[0];B.value=r.ss[1];}}
       // v21.75: 변전소 이름은 '고리' ≒ '고리NP' 처럼 앞부분만 맞아도 · 한 변전소에 값이 여럿(First·Second)이면 첫 값
@@ -5247,14 +5349,14 @@ function openFault(pre){
     const go=el('button','primary','📍 표시');go.type='button';
     go.onclick=()=>{const l=lines.find(x=>x.id===sel.value);
       const pts=[];[['A',A,KA],['B',B,KB]].forEach(([end,s,k])=>{const km=parseFloat(k.value);if(km>=0&&k.value!=='')pts.push({end,ss:s.value.trim()||(end==='A'?'기점':'종점'),km});});
-      if(!pts.length){say('표정 거리(km)를 넣어 주세요.');return;}
+      if(!pts.length&&!LGT.length){say('표정 거리(km)를 넣거나 ⛈ 낙뢰 찾기를 해 주세요.');return;}
       if(ambOn&&pts.length===1){const p0=pts[0];pts.length=0;pts.push({end:'A',ss:A.value.trim()||'기점',km:p0.km,amb:1},{end:'B',ss:B.value.trim()||'종점',km:p0.km,amb:1});}
       // 선로에 변전소 이름·지중 길이 저장 (고칠 수 있는 사람만)
       const ua=parseFloat(UA.value),ub=parseFloat(UB.value),[a0,b0]=ssDef(l);
       if(canEdit()){let ch=false;const setK=(k,v)=>{if((l[k]??'')!==(v??'')){if(v===''||v==null||Number.isNaN(v))delete l[k];else l[k]=v;ch=true;}};
         if(A.value.trim()!==a0)setK('ssA',A.value.trim());if(B.value.trim()!==b0)setK('ssB',B.value.trim());setK('ugA',ua>0?ua:'');setK('ugB',ub>0?ub:'');if(ch)save();}
       else{l.ugA=ua>0?ua:undefined;l.ugB=ub>0?ub:undefined;}
-      FAULT={lineId:l.id,err:ERR,pts:pts.map(p=>({...p,d:faultD(l,p.end,p.km)}))};
+      FAULT={lineId:l.id,err:ERR,pts:pts.map(p=>({...p,d:faultD(l,p.end,p.km)})),lgt:LGT.filter(q=>q.i!=null).map(q=>({...q,...lgtNear(l,q)})),t:lgT.value};
       close();if(curId!==l.id){curId=l.id;lineSel.value=l.id;lsSet('tower3d-cur',curId);selT=null;card.hidden=true;}
       build();faultBox();setTimeout(faultFly,60);};
     const cl=el('button','ghost','닫기');cl.type='button';cl.onclick=close;
