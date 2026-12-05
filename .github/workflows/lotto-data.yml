@@ -1,0 +1,29 @@
+name: 로또 당첨번호 받기
+
+on:
+  schedule:
+    - cron: '50 12 * * 6'   # 토요일 21:50 (한국시간) 추첨 직후
+    - cron: '17 0 * * 0'    # 일요일 09:17 (한국시간) 한 번 더
+  workflow_dispatch: {}
+  push:
+    branches: [ main ]
+    paths:
+      - 'lotto/fetch_lotto.py'
+      - '.github/workflows/lotto-data.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 당첨번호 받기
+        run: python3 lotto/fetch_lotto.py
+      - name: 저장
+        run: |
+          git config user.name "lotto-bot"
+          git config user.email "lotto-bot@users.noreply.github.com"
+          git add lotto/data.json
+          git diff --cached --quiet || (git commit -m "로또 당첨번호 갱신" && git pull --rebase origin main && git push)
