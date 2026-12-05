@@ -5259,7 +5259,7 @@ function lgtParse(txt){
   // 글자 줄: 머리줄(# …)에 이름이 있으면 그 순서, 없으면 숫자 범위로 짐작
   const L=s.split(/\r?\n/);let head=null;
   L.forEach(ln=>{const t=ln.trim();if(!t)return;
-    if(t[0]==='#'){const h=t.replace(/^#+/,'').trim().split(/[\s,]+/);if(h.some(x=>/lon/i.test(x))&&h.some(x=>/lat/i.test(x)))head=h.map(x=>x.toLowerCase());return;}
+    if(t[0]==='#'){const h=t.replace(/^#+/,'').replace(/strokes\s+id/i,'strokes_id').replace(/flash\s+id/i,'flash_id').trim().split(/[\s,]+/);if(h.some(x=>/lon/i.test(x))&&h.some(x=>/lat/i.test(x)))head=h.map(x=>x.toLowerCase());return;}
     const f=t.split(t.includes(',')?/\s*,\s*/:/\s+/);
     let o=null;
     if(head&&f.length>=head.length-1){const g=re=>{const i=head.findIndex(n=>re.test(n));return i<0?null:f[i];};
@@ -5311,7 +5311,7 @@ function openFault(pre){
         const key=lgK.value.trim();if(!key){lgR.textContent='기상청 API허브 인증키를 넣어 주세요.';return;}
         lsSet('tower3d-kmakey',key);lgR.textContent='기상청에서 낙뢰를 받는 중…';
         const U=f=>`https://apihub.kma.go.kr/api/typ01/url/${f}&authKey=${encodeURIComponent(key)}`;
-        try{raw=await lgtGet(U(`lgt_kma_nx1.php?tm1=${lgtStamp(t,-2)}&tm2=${lgtStamp(t,2)}&disp=0&help=1`));
+        try{raw=await lgtGet(U(`lgt_kma_nx1.php?tm1=${lgtStamp(t,-2)}&tm2=${lgtStamp(t,2)}&disp=1`));
           if(!lgtParse(raw).length){const mid=lgtStamp(t,0);raw=await lgtGet(U(`lgt_pnt.php?tm=${mid}&itv=3&dtm=3&gc=T&disp=0`));}}
         catch(e){const app=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
           lgR.textContent=app?`기상청 자료를 못 받았어요 (${e.message}). 인증키와 API 활용신청(낙뢰)을 확인해 주세요.`:'웹 브라우저에서는 기상청이 바로 연결을 막아요. 철탑3D 앱(APK)에서 하시거나, 기상자료개방포털 낙뢰관측 표를 복사해 아래 칸에 붙여넣어 주세요.';return;}}
