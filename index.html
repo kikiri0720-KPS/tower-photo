@@ -1121,6 +1121,8 @@ async function realLoad(lineId,key,bb){
   let got=false;
   try{setSat(await satTiles(bb,1024,17),true);got=true;}catch(e){}
   await demP; refresh();          // 흐린 사진(또는 지형만)이라도 먼저 화면에
+  // v21.89: 확대해서 보는 곳의 선명한 사진을 받는 동안엔 넓은 바탕 사진은 잠깐 기다림 (인터넷을 나눠 쓰지 않게, 최대 25초)
+  for(let k=0;k<50&&CP.busy;k++)await new Promise(r=>setTimeout(r,500));
   try{const old=R.sat;setSat(await satTiles(bb,LOWMEM?3072:4096,17),false);got=true;refresh();if(old&&old.tex&&REAL[lineId]===R)old.tex.dispose();}catch(e){if(R.sat&&R.sat.lo){R.sat.lo=false;refresh();}}
   if(!got){R.sat='fail';R.failAt=Date.now();refresh();}
 }
@@ -1186,8 +1188,8 @@ function camPatchTick(){
   if(have&&CP.fine&&Math.hypot(cx-CP.cx,cz-CP.cz)<CP.r*.3&&r>CP.r*.65&&r<CP.r*1.5)return;
   // v21.88: 받는 중이어도 보는 곳이 바뀌었으면 옛 요청을 멈추고 새 자리부터 받음 (확대하면 바로 선명해지게)
   const W=CP.want; if(CP.busy&&W&&Math.hypot(cx-W.cx,cz-W.cz)<W.r*.3&&r>W.r*.65&&r<W.r*1.5)return;
-  const gen=++CP.gen; CP.want={cx,cz,r}; const live=()=>CP.gen===gen&&world===w0;
-  const w0=world, toLL=G.toLL;
+  const gen=++CP.gen; CP.want={cx,cz,r}; const f0=frameKey(); CP.frame=f0; const live=()=>CP.gen===gen&&!!world&&frameKey()===f0;   // v21.89: 지도를 다시 그려도(같은 자리) 받던 사진은 계속
+  const toLL=G.toLL;
   const cs=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>toLL(cx+a*r,cz+b*r));
   const bb={n:Math.max(...cs.map(c=>c[0])),s:Math.min(...cs.map(c=>c[0])),e:Math.max(...cs.map(c=>c[1])),w:Math.min(...cs.map(c=>c[1]))};
   const mk=S=>{
@@ -1200,7 +1202,7 @@ function camPatchTick(){
     P.needsUpdate=true;uv.needsUpdate=true;g.computeVertexNormals();
     camPatchDrop();
     const m=new T.Mesh(g,new T.MeshLambertMaterial({map:tex,polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-2}));
-    w0.add(m); w0.userData.camPatch=m; CP.cx=cx; CP.cz=cz; CP.r=r; CP.S=S;
+    world.add(m); world.userData.camPatch=m; CP.cx=cx; CP.cz=cz; CP.r=r; CP.S=S;
     return tex;
   };
   // v21.81: 이미 보이는 사진이 새 범위를 덮고 있으면(조금 확대·이동) 흐린 단계를 건너뛰고 그 사진을 밑그림으로 깖
@@ -1209,11 +1211,23 @@ function camPatchTick(){
     const up=()=>{pend=false;upT=performance.now();if(tex){tex.needsUpdate=true;kick();}};
     return {seed,stop:()=>!live(),start:S=>{tex=mk(S);},tile:()=>{if(pend)return;const w=Math.max(0,350-(performance.now()-upT));pend=true;setTimeout(up,w);}};};
   CP.busy=true; CP.fine=false;
-  const fine=seed=>satTiles(bb,LOWMEM?(r>1500?2048:1536):(r>1500?3072:2048),19,fineOpt(seed)).then(S=>{if(!live())return;CP.S=S;const m=w0.userData.camPatch;if(m&&m.material.map){m.material.map.needsUpdate=true;kick();}CP.fine=true;});
+  const fine=seed=>satTiles(bb,LOWMEM?(r>1500?2048:1536):(r>1500?3072:2048),19,fineOpt(seed)).then(S=>{if(!live())return;CP.S=S;const m=world.userData.camPatch;if(m&&m.material.map){m.material.map.needsUpdate=true;kick();}CP.fine=true;});
   (covers?fine(old):satTiles(bb,768,19,{stop:()=>!live()}).then(S=>{if(!live())return;mk(S);return fine(S);}))
     .catch(()=>{}).finally(()=>{if(CP.gen===gen)CP.busy=false;});
 }
 setInterval(camPatchTick,300);
+// v21.89: 기준(위경도↔3D)이 같은지 — 같으면 다시 그린 뒤에도 선명한 사진 조각을 그대로 옮겨 씀
+function frameKey(){try{return G&&G.toLL?G.toLL(0,0).concat(G.toLL(1000,1000)).map(v=>v.toFixed(7)).join(','):'';}catch(e){return '';}}
+function patchKeep(){const m=world&&world.userData.camPatch;if(!m)return null;world.remove(m);world.userData.camPatch=null;return {m,f:frameKey()};}
+function patchBack(k){
+  if(!k)return;
+  const {m}=k;
+  if(!world||!surfSat()||frameKey()!==k.f||frameKey()!==CP.frame){m.geometry.dispose();if(m.material.map)m.material.map.dispose();m.material.dispose();CP.r=0;CP.fine=false;return;}
+  const P=m.geometry.attributes.position;   // 새 지형 높이에 다시 붙임
+  for(let i=0;i<P.count;i++)P.setY(i,terrH(P.getX(i),P.getZ(i))+.15);
+  P.needsUpdate=true; m.geometry.computeVertexNormals();
+  world.add(m); world.userData.camPatch=m;
+}
 
 // 카메라→점 사이를 지형 격자 높이로 훑어서 산이 가리면 true
 let FOCUS=null;
@@ -1275,6 +1289,7 @@ function buildAll(){
   const LS=lines.filter(l=>l.towers.filter(d=>d.gps&&d.gps.length===2).length>=2);
   if(!LS.length){say('위치가 찍힌 철탑이 2기 이상인 선로가 없어요. 🥾 순시 [도착]으로 위치를 먼저 찍어 주세요.',true);return;}
   stopPatrol(); selT=null; card.hidden=true; addMode=false; backupMode=false;
+  const keepP=patchKeep();   // v21.89: 다시 그려도 이미 받은 선명한 사진은 살려 둠
   if(world){scene.remove(world);world.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});}
   labelsEl.innerHTML=''; ALL=true;
   // 공통 기준점(모든 체크 철탑의 가운데)
@@ -1429,6 +1444,7 @@ function buildAll(){
   {const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(ring,3));g.setAttribute('color',new T.Float32BufferAttribute(ringC,3));world.add(new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true})));}
   {const mk=(arr,color)=>{const gg=new T.BufferGeometry();gg.setAttribute('position',new T.Float32BufferAttribute(arr,3));return new T.LineSegments(gg,new T.LineBasicMaterial({color}));};
    const wires=new T.Group();wires.add(mk(ph,wireC));if(gwA.length)wires.add(mk(gwA,steel));wires.visible=showWires;world.add(wires);world.userData.wires=wires;}
+  patchBack(keepP);
   scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){}
   towers=all; pathInfo=null; strobes=[];
   // 번호표: 선로 색 + 번호, 누르면 그 선로로 들어감
@@ -1476,6 +1492,7 @@ function build(){
   {const hd=document.querySelector('header.head');if(hd)hd.style.display='';}
   const l=cur();
   stopPatrol();
+  const keepP=patchKeep();   // v21.89: 다시 그려도 이미 받은 선명한 사진은 살려 둠
   if(world){scene.remove(world);world.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});}
   labelsEl.innerHTML='';
   const n=l.towers.length;
@@ -1805,6 +1822,7 @@ function build(){
   const pl=new T.Line(new T.BufferGeometry().setFromPoints(pts),new T.LineDashedMaterial({color:new T.Color(cssVar('--accent')),dashSize:20,gapSize:12}));
   pl.computeLineDistances(); pl.visible=showPath; world.add(pl); world.userData.path=pl;
   pathInfo={pts,cum,dirs,towerS,total:cum[cum.length-1]||1};
+  patchBack(keepP);
   scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){}
 
   // 라벨
