@@ -54,14 +54,15 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
   <div class="card">
     <div class="fig" id="fig"><div class="nod" id="nod">송전선로 300m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span></div>
     <div class="kv">
-      <div><small>붐~전선 최소</small><b id="kMin">—</b></div>
+      <div><small>미리 본 붐~전선</small><b id="kMin">—</b></div>
       <div><small>법정 이격</small><b id="kLeg">—</b></div>
       <div><small>전선까지 수평</small><b id="kH">—</b></div>
     </div>
     <p class="note" id="reach"></p>
   </div>
 
-  <div class="card"><h2>붐을 움직여 보기</h2>
+  <div class="card"><h2>붐 펴기 전 미리 보기</h2>
+    <p class="note" style="margin-top:0"><b>앱은 붐이 실제로 어디 있는지 모릅니다.</b> 펴기 전에 붐 길이·각도·방향을 넣어 보고, 전선까지 거리와 안전하게 펼 수 있는 길이를 확인하세요.</p>
     <div class="row"><label for="bl">붐 길이</label><input type="range" id="bl" min="3" max="70" step="0.5"><output id="blo"></output></div>
     <div class="row"><label for="be">붐 각도</label><input type="range" id="be" min="0" max="85" step="1"><output id="beo"></output></div>
     <div class="row"><label for="sw">방향(북=0)</label><input type="range" id="sw" min="0" max="359" step="1"><output id="swo"></output></div>
@@ -71,7 +72,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
   <div class="card"><h2>정차 확인</h2>
     <div class="bar"><i id="dwB"></i></div>
     <p class="note" id="dwN">송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.</p>
-    <div class="btns"><button id="bPlan" class="go">작업 예정 알리기</button><button id="bDone" hidden>작업 끝</button></div>
+    <div class="btns"><button id="bPlan" class="go">작업 예정 알리기</button><button id="bCert" class="go" hidden>📄 근접작업 안전확인서</button><button id="bDone" hidden>작업 끝</button></div>
     <p class="note" id="ackN"></p>
   </div>
 
@@ -79,7 +80,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
     <div class="row"><label for="eq">장비</label><select id="eq" style="grid-column:2/4"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select></div>
     <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
-    <div class="btns" style="margin-top:8px"><button id="bSnd">🔔 경보음 켜기</button><button id="bTest">🧪 시험 모드</button></div>
+    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div>
     <div id="testBox" hidden>
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 위도·경도를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
       <div class="row"><label for="tla">위도</label><input id="tla" inputmode="decimal" placeholder="35.1234567" style="grid-column:2/4"></div>
@@ -233,24 +234,19 @@ function paint(){
   $('kMin').textContent=r.b.d.toFixed(1)+'m';$('kLeg').textContent=M.leg.toFixed(1)+'m';$('kH').textContent=Math.round(r.h)+'m';
   $('reach').textContent=`이 붐 각도(${S.be}°)로 어느 방향이든 안전하게 펼 수 있는 길이: ${r.mxAll<3?'없음':r.mxAll+'m까지'} · 지금 방향으로는 ${r.mx<3?'펼 수 없음':r.mx+'m까지'}`;
   const nm=`${sp.line_name} No.${sp.a.label}→No.${sp.b.label}`;
-  if(r.lv==='d'){top.className='top d';$('st').textContent=`⚠ 위험 · 전선까지 ${r.b.d.toFixed(1)}m`;$('sub').textContent=`법정 이격 ${M.leg.toFixed(1)}m 안이에요 · 붐을 내리거나 반대로 돌리세요`;}
-  else if(!ST.planned){top.className='top n';$('st').textContent='송전선로 근처예요';$('sub').textContent=nm+` · 전선까지 수평 ${Math.round(r.h)}m`;}
-  else if(r.lv==='c'){top.className='top c';$('st').textContent=`주의 · 전선까지 ${r.b.d.toFixed(1)}m`;$('sub').textContent=nm+' · 작업 예정 등록됨';}
-  else{top.className='top s';$('st').textContent=`안전 · 전선까지 ${r.b.d.toFixed(1)}m`;$('sub').textContent=nm+' · 작업 예정 등록됨';}
-  $('bPlan').hidden=ST.planned;$('bDone').hidden=!ST.planned;
+  $('kMin').style.color=r.lv==='d'?'var(--red)':r.lv==='c'?'#b8860b':'var(--grn)';
+  if(!ST.planned){top.className='top n';$('st').textContent='송전선로 근처예요';$('sub').textContent=nm+` · 전선까지 수평 ${Math.round(r.h)}m`;}
+  else{top.className='top '+(r.mxAll<3?'c':'s');$('st').textContent=r.mxAll<3?'붐 펴기 전 꼭 확인':`붐 ${r.mxAll}m까지 안전 (모든 방향)`;$('sub').textContent=nm+` · 붐 각도 ${S.be}° 기준 · 작업 예정 등록됨`;}
+  $('bPlan').hidden=ST.planned;$('bDone').hidden=!ST.planned;$('bCert').hidden=!ST.planned;
 }
-function alarm(){if(!ST.res||ST.res.lv!=='d')return;const now=Date.now();if(now-ST.lastDanger<600)return;ST.lastDanger=now;
-  try{navigator.vibrate&&navigator.vibrate([250,80,250]);}catch(e){}
-  if(ST.snd&&ST.ac){try{const o=ST.ac.createOscillator(),g=ST.ac.createGain();o.type='square';o.frequency.value=1250;g.gain.value=.2;o.connect(g);g.connect(ST.ac.destination);o.start();o.stop(ST.ac.currentTime+.2);}catch(e){}}
-  if(ST.planned&&!ST.dangerSent){ST.dangerSent=true;report('danger');}}
-setInterval(alarm,300);
-function refresh(){evaluate();paint();draw3();if(ST.res&&ST.res.lv!=='d'&&ST.dangerSent){ST.dangerSent=false;if(ST.planned)report('planned');}}
+// 붐의 실제 위치는 모르므로, 미리 보기 값으로는 경보음·위험 통보를 하지 않음 (붐 센서를 달면 그때 경보)
+function refresh(){evaluate();paint();draw3();}
 
 // ---------- 정차 감지 ----------
 const quietHere=()=>ST.pos&&ST.quiet.some(q=>hav(q,ST.pos)<50);
 function dwell(){
   if(!ls.get('oemul-setup'))return;
-  if(!M||!ST.pos||ST.planned){$('dwB').style.width='0';$('dwN').textContent=ST.planned?'작업 예정을 알렸어요. 근처 알림은 더 띄우지 않고, 붐이 법정 이격 안으로 들어갈 때만 경보합니다.':'송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.';return;}
+  if(!M||!ST.pos||ST.planned){$('dwB').style.width='0';$('dwN').textContent=ST.planned?'작업 예정을 알렸어요. 이 현장에서는 근처 알림을 더 띄우지 않아요.':'송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.';return;}
   if(!ST.anchor||hav(ST.anchor,ST.pos)>25){ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
   const lim=(ST.res.h<=30?3:10)*60,sec=(Date.now()-ST.since)/1000*(ST.test?10:1),pct=Math.min(100,sec/lim*100);
   $('dwB').style.width=pct+'%';
@@ -284,14 +280,15 @@ function planForm(){
     const ok=await report('planned',$('pw').value,$('pt').value);
     if(!ok){$('pg').disabled=false;return;}
     ST.planned=true;ls.set('oemul-planned','1');
-    sheet(`<h3>✔ 관할 근무자에게 알렸어요</h3><p>이제 이 현장에서는 '근처에 송전선로' 알림을 다시 띄우지 않아요.</p><p>다만 붐·와이어가 전선 <b>${M.leg.toFixed(1)}m 안</b>으로 들어가는 순간에는 경보가 울리고 근무자에게도 알려져요.</p><div class="btns"><button class="go" id="ok">확인</button></div>`);
+    sheet(`<h3>✔ 관할 근무자에게 알렸어요</h3><p>이제 이 현장에서는 '근처에 송전선로' 알림을 다시 띄우지 않아요.</p><p>앱은 붐의 실제 위치를 모르니, <b>붐을 펴기 전에 아래 [미리 보기]로 안전하게 펼 수 있는 길이를 꼭 확인</b>하세요. 전선 ${M.leg.toFixed(1)}m 안으로는 절대 들어가면 안 돼요.</p><div class="btns"><button class="go" id="okc">📄 안전확인서 받기</button><button id="ok">확인</button></div>`);
+    $('okc').onclick=showCert;
     $('ok').onclick=()=>{$('sh').hidden=true;};paint();dwell();pollMine();};
 }
 async function report(status,work,dur){
-  if(ST.demo){toast('예시 화면이라 실제로 보내지 않았어요');return true;}
+  if(ST.demo){if(status==='planned'){ST.rep={id:'예시',at:new Date().toISOString(),work:work||'',dur:dur||''};}toast('예시 화면이라 실제로 보내지 않았어요');return true;}
   if(!sb){toast('서버에 연결할 수 없어요');return false;}
   try{const {data,error}=await sb.rpc('oemul_report',{p_token:TOKEN,p_eq:S.eq,p_boom:+S.bm||null,p_lat:ST.pos?ST.pos[0]:null,p_lng:ST.pos?ST.pos[1]:null,p_acc:ST.acc,p_work:work||'',p_dur:dur||'',p_phone:S.ph||'',p_status:status,p_clear:ST.res?Math.round(ST.res.b.d*10)/10:null});
-    if(error)throw error;return true;}
+    if(error)throw error;if(status==='planned'){ST.rep={id:data&&data.id||'',at:new Date().toISOString(),work:work||'',dur:dur||''};ls.set('oemul-rep',JSON.stringify(ST.rep));}return true;}
   catch(e){toast('보내지 못했어요: '+(/300m/.test(e.message||'')?'송전선로 300m 안이 아니에요':/oemul_report|PGRST202/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요':'인터넷 연결을 확인해 주세요'));return false;}
 }
 async function pollMine(){
@@ -299,10 +296,65 @@ async function pollMine(){
   if(!sb||!ST.planned)return;
   try{const {data}=await sb.rpc('oemul_mine',{p_token:TOKEN});
     if(data&&data.status==='done'){ST.planned=false;ls.set('oemul-planned','');paint();}
+    if(data&&data.ack_name)ST.ack={name:data.ack_name,at:data.ack_at};
     $('ackN').textContent=data&&data.ack_name?`✔ 관할 근무자 ${data.ack_name} 님이 확인했어요`:ST.planned?'관할 근무자 확인을 기다리는 중…':'';}catch(e){}
 }
 setInterval(pollMine,30e3);
 $('bPlan').onclick=planForm;
+// ---------- 근접작업 안전확인서 ----------
+ST.rep=ST.rep||JSON.parse(ls.get('oemul-rep')||'null');
+function dt(s){const d=s?new Date(s):new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}.${p(d.getMonth()+1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;}
+function certCanvas(){
+  const W=1240,H=1754,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  const F=(w,s)=>`${w} ${s}px "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif`;
+  x.fillStyle='#fff';x.fillRect(0,0,W,H);
+  for(let i=0;i<W;i+=40){x.fillStyle=(i/40)%2?'#16181b':'#ffcc00';x.fillRect(i,0,40,18);x.fillRect(i,H-18,40,18);}
+  x.fillStyle='#16181b';x.textAlign='center';x.font=F(900,66);x.fillText('송전선로 근접작업 안전확인서',W/2,150);
+  x.font=F(400,26);x.fillStyle='#5b6168';x.fillText('발급 '+dt()+'   ·   확인번호 '+String((ST.rep&&ST.rep.id)||'-').slice(0,8).toUpperCase(),W/2,200);
+  const sp=ST.span,r=ST.res,rows=[
+    ['작업 일시',dt(ST.rep&&ST.rep.at)],
+    ['장비',`${EQN[S.eq]||'중장비'} · 붐 최대 ${S.bm}m`],
+    ['작업 내용',`${(ST.rep&&ST.rep.work)||'-'} · ${(ST.rep&&ST.rep.dur)||'-'}`],
+    ['작업 위치',`${sp?sp.line_name:''} No.${sp?sp.a.label:''}→No.${sp?sp.b.label:''} 경간 부근`],
+    ['위치 좌표',ST.pos?`${ST.pos[0].toFixed(6)}, ${ST.pos[1].toFixed(6)} (±${Math.round(ST.acc||0)}m)`:'-'],
+    ['전선까지 수평',r?Math.round(r.h)+'m':'-'],
+    ['적용 이격거리',M?`${M.leg.toFixed(1)}m 이상 (${sp.kv}kV · 충전부 기준)`:'-'],
+    ['관할 통보',ST.rep?`${dt(ST.rep.at)} 관할 전력지사에 작업 예정 통보`:'-'],
+    ['근무자 확인',ST.ack&&ST.ack.name?`${ST.ack.name} (${dt(ST.ack.at)})`:'확인 대기'],
+    ['기사 연락처',S.ph||'-']];
+  let y=275;x.textAlign='left';
+  rows.forEach(([k,v],i)=>{x.fillStyle=i%2?'#ffffff':'#f4f5f6';x.fillRect(80,y-44,W-160,66);x.fillStyle='#5b6168';x.font=F(700,28);x.fillText(k,110,y);x.fillStyle='#16181b';x.font=F(700,30);
+    let t=String(v);while(x.measureText(t).width>W-500&&t.length>4)t=t.slice(0,-2);if(t!==String(v))t+='…';x.fillText(t,400,y);y+=66;});
+  // 방향별 안전 붐 길이
+  y+=40;x.fillStyle='#16181b';x.font=F(900,36);x.fillText(`방향별 안전하게 펼 수 있는 붐 길이 (붐 각도 ${S.be}° 기준)`,80,y);y+=30;
+  const dirs=['북','북동','동','남동','남','남서','서','북서'],cw=(W-160)/4;
+  dirs.forEach((d,i)=>{const a=i*45;let ok=0;if(M)for(let L=3;L<=S.bm;L+=0.5){if(nearest(boom(a,S.be,L)).d<M.leg+3)break;ok=L;}
+    const cx=80+(i%4)*cw,cy=y+Math.floor(i/4)*120;x.fillStyle=ok>=S.bm?'#e7f4ec':ok<3?'#fbe4e2':'#fff6d6';x.fillRect(cx+6,cy,cw-12,108);
+    x.fillStyle='#5b6168';x.font=F(700,26);x.fillText(d+' 방향',cx+24,cy+40);x.fillStyle='#16181b';x.font=F(900,38);x.fillText(ok<3?'펼 수 없음':ok>=S.bm?`${S.bm}m 전부`:`${ok}m까지`,cx+24,cy+88);});
+  y+=310;
+  x.fillStyle='#16181b';x.font=F(900,34);x.fillText('작업자 확인 사항',80,y);y+=50;x.font=F(400,28);
+  ['붐·와이어·인양물이 전선 '+(M?M.leg.toFixed(1):'')+'m 안으로 들어가지 않게 작업합니다.','전선 쪽으로 선회할 때는 신호수를 두고 천천히 움직입니다.','작업 위치나 장비가 바뀌면 앱에서 다시 확인합니다.','이상이 있으면 즉시 작업을 멈추고 관할 근무자에게 연락합니다.']
+    .forEach(t=>{x.fillText('□  '+t,100,y);y+=48;});
+  y+=30;x.font=F(700,30);x.fillText('작업자 :',80,y);x.fillRect(220,y+8,420,3);x.fillText('(서명)',660,y);
+  x.font=F(400,22);x.fillStyle='#5b6168';
+  ['이 확인서는 작업자 앱이 위치와 선로 정보로 자동 계산한 결과입니다. 전선 처짐은 여름 기준으로 넉넉하게 잡았고,','지면은 철탑 기초와 같은 높이로 보았습니다. 실제 붐 위치를 측정한 것이 아니므로 현장 안전조치를 대신하지 않습니다.']
+    .forEach((t,i)=>x.fillText(t,80,H-110+i*34));
+  return c;
+}
+function showCert(){
+  if(!M){toast('송전선로 근처에서만 만들 수 있어요');return;}
+  const c=certCanvas(),url=c.toDataURL('image/png');
+  let pr=$('prt');if(!pr){pr=document.createElement('div');pr.id='prt';document.body.appendChild(pr);
+    const st=document.createElement('style');st.textContent='#prt{display:none}@media print{body>*{display:none!important}#prt{display:block!important}#prt img{width:100%}@page{size:A4;margin:0}}';document.head.appendChild(st);}
+  pr.innerHTML=`<img src="${url}" alt="근접작업 안전확인서">`;
+  sheet(`<h3>📄 근접작업 안전확인서</h3><img src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
+  <div class="btns" style="margin-top:10px"><button class="go" id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
+  <p class="note">카톡으로 보내려면 이미지로 저장한 뒤 사진으로 보내세요. 인쇄·PDF에서 'PDF로 저장'을 고르면 파일로 남아요.</p>`);
+  $('cs').onclick=()=>{c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='근접작업_안전확인서_'+dt().replace(/[.: ]/g,'')+'.png';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);},'image/png');};
+  $('cp').onclick=()=>{try{window.print();}catch(e){toast('이 화면에서는 인쇄가 안 돼요 · 이미지로 저장해 주세요');}};
+  $('cx').onclick=()=>{$('sh').hidden=true;};
+}
+$('bCert').onclick=showCert;
 $('bDone').onclick=async()=>{if(await report('done')){ST.planned=false;ls.set('oemul-planned','');ST.anchor=null;$('ackN').textContent='작업 끝을 알렸어요. 수고하셨습니다.';paint();}};
 
 // ---------- 위치 ----------
@@ -319,7 +371,6 @@ startGeo();
 $('eq').onchange=()=>{S.eq=$('eq').value;save();};
 $('bm').onchange=()=>{const v=parseFloat($('bm').value);if(v>=3&&v<=80){S.bm=v;$('bl').max=v;if(S.bl>v){S.bl=v;$('bl').value=v;$('blo').textContent=v+'m';}save();refresh();}};
 $('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save();};
-$('bSnd').onclick=()=>{ST.snd=!ST.snd;$('bSnd').textContent=ST.snd?'🔕 경보음 끄기':'🔔 경보음 켜기';if(ST.snd){try{ST.ac=ST.ac||new (window.AudioContext||window.webkitAudioContext)();ST.ac.resume();}catch(e){ST.snd=false;}}};
 $('bTest').onclick=()=>{$('testBox').hidden=!$('testBox').hidden;};
 $('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln').value);if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)){toast('위도·경도를 숫자로 넣어 주세요');return;}
   ST.demo=false;ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true);toast('시험 모드: 정차 시간이 10배 빠르게 갑니다');};
