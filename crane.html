@@ -86,6 +86,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
       <div class="row"><label for="tla">위도</label><input id="tla" inputmode="decimal" placeholder="35.1234567" style="grid-column:2/4"></div>
       <div class="row"><label for="tln">경도</label><input id="tln" inputmode="decimal" placeholder="128.9876543" style="grid-column:2/4"></div>
       <button id="bTgo" style="width:100%">이 위치로 시험</button>
+      <button id="bDemo" class="go" style="width:100%;margin-top:8px">서버 없이 예시 경간으로 보기</button>
     </div>
     <p class="note">이 화면이 켜져 있는 동안만 위치를 확인해요(앱으로 설치하면 화면이 꺼져도 동작). 위치는 근처에 선로가 있는지 확인할 때와 [작업 예정]을 눌렀을 때만 서버로 갑니다.</p>
   </div>
@@ -117,7 +118,7 @@ function toast(t){const e=$('ts');e.textContent=t;e.hidden=false;clearTimeout(to
 
 // ---------- 서버: 근처 경간 ----------
 async function fetchSpan(force){
-  if(!sb||!ST.pos)return;
+  if(ST.demo||!sb||!ST.pos)return;
   const now=Date.now(),moved=ST.spanPos?hav(ST.spanPos,ST.pos):1e9;
   if(!force&&now-ST.spanAt<(ST.span?60e3:30e3)&&moved<40)return;
   ST.spanAt=now;ST.spanPos=ST.pos.slice();
@@ -287,12 +288,14 @@ function planForm(){
     $('ok').onclick=()=>{$('sh').hidden=true;};paint();dwell();pollMine();};
 }
 async function report(status,work,dur){
+  if(ST.demo){toast('예시 화면이라 실제로 보내지 않았어요');return true;}
   if(!sb){toast('서버에 연결할 수 없어요');return false;}
   try{const {data,error}=await sb.rpc('oemul_report',{p_token:TOKEN,p_eq:S.eq,p_boom:+S.bm||null,p_lat:ST.pos?ST.pos[0]:null,p_lng:ST.pos?ST.pos[1]:null,p_acc:ST.acc,p_work:work||'',p_dur:dur||'',p_phone:S.ph||'',p_status:status,p_clear:ST.res?Math.round(ST.res.b.d*10)/10:null});
     if(error)throw error;return true;}
   catch(e){toast('보내지 못했어요: '+(/300m/.test(e.message||'')?'송전선로 300m 안이 아니에요':/oemul_report|PGRST202/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요':'인터넷 연결을 확인해 주세요'));return false;}
 }
 async function pollMine(){
+  if(ST.demo){if(ST.planned)$('ackN').textContent='(예시) 관할 근무자 확인을 기다리는 중…';return;}
   if(!sb||!ST.planned)return;
   try{const {data}=await sb.rpc('oemul_mine',{p_token:TOKEN});
     if(data&&data.status==='done'){ST.planned=false;ls.set('oemul-planned','');paint();}
@@ -303,7 +306,7 @@ $('bPlan').onclick=planForm;
 $('bDone').onclick=async()=>{if(await report('done')){ST.planned=false;ls.set('oemul-planned','');ST.anchor=null;$('ackN').textContent='작업 끝을 알렸어요. 수고하셨습니다.';paint();}};
 
 // ---------- 위치 ----------
-function onPos(la,ln,acc){ST.pos=[la,ln];ST.acc=acc;fetchSpan();if(M){M=model();}refresh();}
+function onPos(la,ln,acc){if(ST.demo&&acc!==5)return;ST.pos=[la,ln];ST.acc=acc;fetchSpan();if(M){M=model();}refresh();}
 function startGeo(){
   if(!navigator.geolocation){ST.geoErr='이 기기는 위치를 못 받아요';paint();return;}
   navigator.geolocation.watchPosition(p=>{if(!ST.test)onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy);},
@@ -319,8 +322,13 @@ $('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save
 $('bSnd').onclick=()=>{ST.snd=!ST.snd;$('bSnd').textContent=ST.snd?'🔕 경보음 끄기':'🔔 경보음 켜기';if(ST.snd){try{ST.ac=ST.ac||new (window.AudioContext||window.webkitAudioContext)();ST.ac.resume();}catch(e){ST.snd=false;}}};
 $('bTest').onclick=()=>{$('testBox').hidden=!$('testBox').hidden;};
 $('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln').value);if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)){toast('위도·경도를 숫자로 넣어 주세요');return;}
-  ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true);toast('시험 모드: 정차 시간이 10배 빠르게 갑니다');};
+  ST.demo=false;ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true);toast('시험 모드: 정차 시간이 10배 빠르게 갑니다');};
+function demo(){ST.demo=true;ST.test=true;ST.planned=false;ST.anchor=null;
+  ST.span={near:true,kv:154,line_name:'154kV 예시 T/L',a:{label:'21',lat:35.2,lng:128.95,h:null},b:{label:'22',lat:35.2006,lng:128.9535,h:null},dist:24};
+  if(R3)R3.first=true;onPos(35.20052,128.95168,5);build();paint();toast('예시 경간: 실제 선로가 아니에요 · 정차 시간 10배 빠르게');}
+$('bDemo').onclick=demo;
 load();paint();pollMine();
+if(location.hash==='#demo'||!/github\.io$/.test(location.hostname))demo();
 }
 </script>
 </body>
