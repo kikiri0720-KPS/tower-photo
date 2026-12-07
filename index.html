@@ -3009,6 +3009,7 @@ function mapLive(){
   if(GP&&GP.trk.length)MP.dot(liveLayer,GP.trk[0],{r:5,fill:'#2e7d4f'});
   if(GP&&GP.pos){MP.dot(liveLayer,GP.pos,{r:8,w:3,fill:'#c0392b'});if(mapFollow){if(MP.zoom()<15)MP.view(GP.pos,17);else MP.pan(GP.pos);}}
   try{liveMap();}catch(e){}   // v21.88: 동료 위치·🆘
+  try{eqMap();}catch(e){}    // v21.99: 중장비 작업 위치
 }
 function mapPopClick(e){const lb=e.target.closest('[data-lot]');if(lb){lotBtn(lb);return;}const b=e.target.closest('[data-ms]');if(!b||GP)return;if(MP)MP.closePop();gpsStart(b.dataset.ms,b.dataset.ms==='하차'?b.dataset.md:+b.dataset.md);}
 document.getElementById('mapClose').addEventListener('click',()=>{if(posMode){posMode=false;document.getElementById('posBar').hidden=true;if(MP)MP.clear(posLayer);posLayer=null;}document.getElementById('mapSet').hidden=true;document.getElementById('mapOv').hidden=true;mapOn=false;try{if(ALL)buildAll();else build();}catch(e){}const r=document.getElementById('rail');r.insertBefore(gpsBar,r.querySelector('.tools'));});
@@ -4691,6 +4692,129 @@ setInterval(()=>{if(!liveOK())return;liveSub();if(document.visibilityState==='vi
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')liveLoad(true);});
 setTimeout(()=>{try{const v=JSON.parse(lsGet(LIVE_SOS)||'null');if(v&&v.at&&Date.now()-new Date(v.at).getTime()<12*3600e3){LV.sos=v;sosWatchStart();}}catch(e){}
   if(liveOK()){liveSub();liveLoad(true);if(LV.sos)liveSend('sos',true);}liveUI();},3500);
+
+/* ---------- v21.99: 외물접촉 — 중장비 작업 예정·위험 (서버 tower3d_equip · supabase_oemul.sql · 기사 앱 crane.html) ----------
+   · 기사가 송전선로 300m 안에 서서 [작업 예정]을 누르거나, 붐이 법정 이격 안으로 들어가면 여기로 옴
+   · 승인된 회원만 봄 → 화면 위 노란(위험은 빨간) 알림 띠, 3D에 노란 기둥, 순시 지도에 표시
+   · [3D 보기]·[지도]·[길찾기]·[전화]·[확인]·[작업 끝] */
+const T_EQ='tower3d_equip';
+const EQ={rows:[],chan:null,heard:{},hide:{},loadAt:0,err:'',sw:null,open:false};
+const EQN={crane:'크레인',pump:'펌프카',lift:'고소작업차'};
+(function(){const s=document.createElement('style');s.textContent=`
+#eqBan{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:94;max-width:520px;margin:0 auto;background:#ffcc00;color:#16181b;border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.45);font-size:14px;line-height:1.45;max-height:70vh;overflow:auto}
+#eqBan.dng{background:#d7261e;color:#fff}#eqBan b{font-size:16px}
+#eqBan .eq-one+.eq-one{border-top:1px solid rgba(0,0,0,.25);margin-top:8px;padding-top:8px}
+#eqBan .eq-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#eqBan button,#eqBan a{flex:1 1 auto;min-height:40px;border:0;border-radius:8px;background:#16181b;color:#fff;font-weight:700;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;padding:0 9px}
+#eqBan .dng-one{background:#d7261e;color:#fff;border-radius:8px;padding:6px 8px}
+.eqfab{position:fixed;left:12px;bottom:calc(170px + env(safe-area-inset-bottom,0px));z-index:89;min-width:58px;height:46px;border-radius:23px;border:2px solid #16181b;background:#ffcc00;color:#16181b;font-size:15px;font-weight:800;box-shadow:0 3px 12px rgba(0,0,0,.4);padding:0 12px}
+.eqfab.dng{background:#d7261e;color:#fff;border-color:#fff}
+.eqtag{background:#ffcc00;color:#16181b;border:2px solid #16181b;border-radius:12px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.eqtag.dng{background:#d7261e;color:#fff;border-color:#fff}
+`;document.head.appendChild(s);})();
+const eqOK=()=>!!(sb&&canEdit());
+const eqDng=r=>r.status==='danger'&&Date.now()-new Date(r.updated_at).getTime()<30*60e3;
+const eqKey=r=>r.id+'|'+r.status+'|'+r.created_at;
+const eqWay=r=>'https://map.kakao.com/link/to/'+encodeURIComponent((EQN[r.eq]||'중장비')+' 작업 위치')+','+r.lat+','+r.lng;
+async function eqLoad(force){
+  if(!eqOK()){EQ.rows=[];eqUI();return;}
+  const now=Date.now();if(!force&&now-EQ.loadAt<4000)return;EQ.loadAt=now;
+  try{const since=new Date(now-3*24*3600e3).toISOString();
+    const {data,error}=await sb.from(T_EQ).select('*').neq('status','done').gte('updated_at',since).order('updated_at',{ascending:false});
+    if(error)throw error;EQ.rows=data||[];EQ.err='';}
+  catch(e){const m=(e&&e.message||'')+(e&&e.code||'');EQ.err=/tower3d_equip|PGRST205|42P01/.test(m)?'no-table':m;EQ.rows=[];}
+  eqUI();
+}
+function eqSub(){if(EQ.chan||!eqOK())return;
+  try{EQ.chan=sb.channel('tower3d-equip').on('postgres_changes',{event:'*',schema:'public',table:T_EQ},()=>eqLoad(true)).subscribe();}catch(e){EQ.chan=null;}}
+function eqAlarm(r){
+  const dng=r.status==='danger';
+  try{navigator.vibrate&&navigator.vibrate(dng?[500,150,500,150,500]:[250,120,250]);}catch(e){}
+  try{const A=window.AudioContext||window.webkitAudioContext;if(A){const ac=EQ.ac||(EQ.ac=new A());ac.resume&&ac.resume();
+    for(let i=0;i<(dng?6:2);i++){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=dng?1250:700;g.gain.value=.18;o.connect(g);g.connect(ac.destination);o.start(ac.currentTime+i*.35);o.stop(ac.currentTime+i*.35+.22);}}}catch(e){}
+  try{const N=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.LocalNotifications;
+    if(N)N.schedule({notifications:[{id:Math.floor(Math.random()*2e9),title:(dng?'⚠ 중장비 붐 전선 접근 · ':'🏗 중장비 작업 예정 · ')+(r.line_name||''),body:(EQN[r.eq]||'중장비')+' · '+(r.span||'')+' · 전선까지 수평 '+Math.round(r.dist_h||0)+'m'}]}).catch(()=>{});}catch(e){}
+}
+function eqLine(r){return (lines||[]).find(l=>l.id===r.line_id)||null;}
+function eqUI(){
+  EQ.rows.forEach(r=>{const k=eqKey(r);if(!EQ.heard[k]){EQ.heard[k]=1;if(EQ.loaded&&(!r.ack_name||eqDng(r)))eqAlarm(r);}});EQ.loaded=true;
+  const show=EQ.rows.filter(r=>(eqDng(r)||!r.ack_name)&&!EQ.hide[eqKey(r)]);
+  const list=EQ.open?EQ.rows:show;
+  let ban=gid('eqBan');
+  if(!list.length){if(ban)ban.remove();}
+  else{
+    if(!ban){ban=el('div');ban.id='eqBan';document.body.appendChild(ban);}
+    ban.className=list.some(eqDng)?'dng':'';
+    ban.innerHTML=(EQ.open?'<b>🏗 중장비 작업 현황</b> · '+EQ.rows.length+'건':'')+list.map(r=>{const dng=eqDng(r);
+      return `<div class="eq-one"><b>${dng?'⚠ 붐이 전선에 너무 가까워요':'🏗 중장비 작업 예정'}</b><br>
+      ${esc(EQN[r.eq]||'중장비')}${r.boom?' · 붐 '+r.boom+'m':''} · ${esc(r.line_name||'')} ${esc(r.span||'')}<br>
+      전선까지 수평 ${Math.round(r.dist_h||0)}m${r.clear_min!=null?' · 붐~전선 '+r.clear_min+'m':''}${r.work?' · '+esc(r.work):''}${r.dur?' · '+esc(r.dur):''} · ${liveAgo(r.updated_at)}
+      ${r.ack_name?'<br>✔ '+esc(r.ack_name)+' 확인 ('+liveAgo(r.ack_at)+')':''}
+      <div class="eq-row"><button type="button" data-eq3="${esc(r.id)}">🗼 3D 보기</button><button type="button" data-eqmap="${esc(r.id)}">🗺 지도</button><a href="${eqWay(r)}" target="_blank" rel="noopener">🧭 길찾기</a>${r.phone?`<a href="tel:${esc(r.phone)}">📞 기사</a>`:''}${r.ack_name?'':`<button type="button" data-eqack="${esc(r.id)}">확인(출동)</button>`}<button type="button" data-eqdone="${esc(r.id)}">작업 끝</button>${EQ.open?'':`<button type="button" data-eqhide="${esc(r.id)}">닫기</button>`}</div></div>`;}).join('')+(EQ.open?'<div class="eq-row"><button type="button" data-eqclose="1">목록 닫기</button></div>':'');
+    const R=id=>EQ.rows.find(x=>x.id===id);
+    ban.querySelectorAll('[data-eq3]').forEach(b=>b.onclick=()=>eqShow3D(R(b.dataset.eq3)));
+    ban.querySelectorAll('[data-eqmap]').forEach(b=>b.onclick=()=>eqShowMap(R(b.dataset.eqmap)));
+    ban.querySelectorAll('[data-eqhide]').forEach(b=>b.onclick=()=>{const r=R(b.dataset.eqhide);if(r)EQ.hide[eqKey(r)]=1;eqUI();});
+    ban.querySelectorAll('[data-eqclose]').forEach(b=>b.onclick=()=>{EQ.open=false;eqUI();});
+    ban.querySelectorAll('[data-eqack]').forEach(b=>b.onclick=async()=>{const r=R(b.dataset.eqack);if(!r)return;
+      try{const {error}=await sb.rpc('oemul_ack',{p_id:r.id,p_name:liveName()});if(error)throw error;say('확인했다고 기사 앱에 표시했어요');}catch(e){say('확인 표시를 보내지 못했어요: '+(e.message||e));}eqLoad(true);});
+    ban.querySelectorAll('[data-eqdone]').forEach(b=>b.onclick=async()=>{const r=R(b.dataset.eqdone);if(!r)return;
+      try{const {error}=await sb.from(T_EQ).update({status:'done',updated_at:new Date().toISOString()}).eq('id',r.id);if(error)throw error;say('작업 끝으로 정리했어요');}catch(e){say('정리하지 못했어요: '+(e.message||e));}eqLoad(true);});
+  }
+  // 왼쪽 아래 🏗 버튼 (진행 중인 작업이 있을 때)
+  let f=gid('eqFab');
+  if(!EQ.rows.length||EQ.open){if(f)f.remove();}
+  else{if(!f){f=el('button','eqfab');f.id='eqFab';f.type='button';f.onclick=()=>{EQ.open=true;eqUI();};document.body.appendChild(f);}
+    f.textContent='🏗 '+EQ.rows.length;f.classList.toggle('dng',EQ.rows.some(eqDng));}
+  if(typeof mapOn!=='undefined'&&mapOn)try{mapLive();}catch(e){}
+  try{eqScene();}catch(e){}
+}
+function eqShow3D(r){
+  if(!r)return;const l=eqLine(r);
+  if(!l){say('앱에 없는 선로예요: '+(r.line_name||''));return;}
+  try{if(mapOn)gid('mapClose').click();}catch(e){}
+  if(ALL||curId!==l.id){curId=l.id;lsSet('tower3d-cur',curId);build();}
+  const lab=String(r.span||'').split('→')[0].replace(/^No\./,'');
+  const t=towers.find(x=>String(x.d.label)===lab);
+  setTimeout(()=>{try{if(t)selectTower(t,false);}catch(e){}try{eqScene();}catch(e){}},300);
+}
+async function eqShowMap(r){if(!r||r.lat==null)return;if(!mapOn)await openMap();if(!MP)return;mapFollow=false;MP.view([r.lat,r.lng],17);mapLive();}
+// 순시 지도 (mapLive에서 부름)
+function eqMap(){
+  if(!MP||!liveLayer||!eqOK())return;
+  EQ.rows.forEach(r=>{if(r.lat==null)return;const dng=eqDng(r);
+    const html=`<div class="eqtag${dng?' dng':''}">${dng?'⚠ ':'🏗 '}${esc(EQN[r.eq]||'중장비')}${r.boom?' '+r.boom+'m':''}</div>`;
+    const pop=`<b>${dng?'⚠ 붐 접근 · ':'🏗 작업 예정 · '}${esc(EQN[r.eq]||'중장비')}</b><br>${esc(r.line_name||'')} ${esc(r.span||'')}<br>전선까지 수평 ${Math.round(r.dist_h||0)}m${r.work?' · '+esc(r.work):''}<br><a href="${eqWay(r)}" target="_blank" rel="noopener">🧭 카카오맵 길찾기</a>${r.phone?` · <a href="tel:${esc(r.phone)}">📞 기사</a>`:''}`;
+    MP.dot(liveLayer,[r.lat,r.lng],{r:10,w:3,fill:dng?'#d7261e':'#ffcc00'});
+    MP.label(liveLayer,[r.lat,r.lng],html,{pop});});
+}
+// 3D 화면 (노란 기둥 + 이름표, 위험이면 빨강)
+function eqScene(){
+  if(typeof T==='undefined'||!world||!G)return;
+  const old=world.userData.eqGrp;
+  if(old){world.remove(old);old.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}});world.userData.eqGrp=null;}
+  EQ.sw=world;
+  if(!G.fromLL||!eqOK()||!EQ.rows.length)return;
+  const grp=new T.Group(),h=Math.max(60,Math.min(400,(G.L||3000)*.04));
+  EQ.rows.forEach(r=>{if(r.lat==null)return;const q=G.fromLL(r.lat,r.lng);if(!q)return;
+    if(G.terr&&(Math.abs(q[0])>G.terr.W/2||Math.abs(q[1])>G.terr.D/2))return;
+    let y=0;try{y=terrH(q[0],q[1]);}catch(e){try{y=G.elev(q[0],q[1]);}catch(_){}}
+    const col=eqDng(r)?0xd7261e:0xffcc00,M=new T.MeshBasicMaterial({color:col});
+    const pil=new T.Mesh(new T.CylinderGeometry(h*.025,h*.025,h,10),M);pil.position.set(q[0],y+h/2,q[1]);grp.add(pil);
+    const box=new T.Mesh(new T.BoxGeometry(h*.12,h*.06,h*.06),M.clone());box.position.set(q[0],y+h*.03,q[1]);grp.add(box);
+    const ring=new T.Mesh(new T.RingGeometry(h*.12,h*.18,40),new T.MeshBasicMaterial({color:col,side:T.DoubleSide,transparent:true,opacity:.9,depthTest:false}));
+    ring.rotation.x=-Math.PI/2;ring.position.set(q[0],y+2,q[1]);ring.renderOrder=997;grp.add(ring);
+    const cv=document.createElement('canvas');cv.width=640;cv.height=150;const c=cv.getContext('2d');
+    c.fillStyle=eqDng(r)?'#d7261e':'#ffcc00';c.fillRect(0,0,640,150);c.strokeStyle='#16181b';c.lineWidth=10;c.strokeRect(5,5,630,140);
+    c.fillStyle=eqDng(r)?'#fff':'#16181b';c.font='bold 58px sans-serif';c.textAlign='center';c.textBaseline='middle';
+    c.fillText((eqDng(r)?'⚠ ':'🏗 ')+(EQN[r.eq]||'중장비')+' · 수평 '+Math.round(r.dist_h||0)+'m',320,78);
+    const sp=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(cv),depthTest:false}));sp.scale.set(h*.9,h*.21,1);sp.position.set(q[0],y+h*1.18,q[1]);sp.renderOrder=999;grp.add(sp);});
+  world.add(grp);world.userData.eqGrp=grp;try{kick();}catch(e){}
+}
+setInterval(()=>{if(world&&world!==EQ.sw)try{eqScene();}catch(e){}},1500);
+setInterval(()=>{if(!eqOK())return;eqSub();if(document.visibilityState==='visible'||GP)eqLoad();},20000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')eqLoad(true);});
+setTimeout(()=>{if(eqOK()){eqSub();eqLoad(true);}},4000);
 
 // v21.82: 사진대지 만들기 (report.html) — 지금 보는 선로 이름을 넘겨줌
 gid('sjBtn').addEventListener('click',()=>{let q='';try{const l=cur();if(l&&!ALL)q='?line='+encodeURIComponent((l.kv?l.kv+'kV ':'')+stripTL(l.name)+'T/L');}catch(e){}location.href='report.html'+q;});

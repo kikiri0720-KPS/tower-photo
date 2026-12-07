@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16181b">
+<title>송전선 접근경보 (중장비 기사용)</title>
+<style>
+/* 외물접촉 v21.99 — 크레인·펌프카 기사용. 선로 전체 좌표는 받지 않고, 서버가 300m 안 경간 하나만 줌 */
+:root{--bg:#f6f6f3;--card:#fff;--ink:#16181b;--mut:#5b6168;--line:#d9dcdf;--yel:#ffcc00;--red:#d7261e;--grn:#1f8a4c;--blk:#16181b}
+@media(prefers-color-scheme:dark){:root{--bg:#121416;--card:#1c1f22;--ink:#eef0f2;--mut:#9aa3ab;--line:#2c3136}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Noto Sans KR",sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+button,select,input{font:inherit}
+button{min-height:46px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;font-weight:700;cursor:pointer}
+button.go{background:var(--yel);color:var(--blk);border-color:var(--yel)}
+button:disabled{opacity:.5}
+select,input{width:100%;min-height:46px;font-size:16px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+.top{position:sticky;top:0;z-index:5;color:#fff;background:#3b4048;padding:calc(8px + env(safe-area-inset-top)) 14px 10px}
+.top.n{background:#2f5f8f}.top.s{background:var(--grn)}.top.c{background:#b8860b}.top.d{background:var(--red);animation:p .6s infinite alternate}
+@keyframes p{to{filter:brightness(1.3)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.top b{display:block;font-size:clamp(24px,6.5vw,34px);font-weight:900;line-height:1.15}
+.top span{font-size:14px;opacity:.95}
+.hz{height:7px;background:repeating-linear-gradient(-45deg,var(--yel) 0 12px,var(--blk) 12px 24px)}
+.wrap{max-width:720px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 6px;font-weight:900}
+.note{color:var(--mut);font-size:13px;margin:4px 0}
+.fig{position:relative;height:min(62vh,420px);border-radius:12px;overflow:hidden;background:#cfd8cf}
+.fig canvas{position:absolute;inset:0;width:100%!important;height:100%!important;touch-action:none}
+.fig .hint{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;border-radius:8px;padding:3px 8px}
+.fig .nod{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:#2b3036;font-weight:700}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.kv div{background:var(--bg);border-radius:10px;padding:8px}
+.kv small{display:block;color:var(--mut);font-size:12px}
+.kv b{font-size:20px;font-weight:900;white-space:nowrap}
+.row{display:grid;grid-template-columns:6.4em minmax(0,1fr) 4.2em;gap:8px;align-items:center;margin:6px 0}
+.row label{font-size:14px;font-weight:700}.row output{font-weight:900;text-align:right;white-space:nowrap}
+input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00;height:32px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}.btns button{flex:1 1 auto}
+.sheet{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(520px,94vw);z-index:20;background:var(--card);color:var(--ink);border:3px solid var(--yel);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.4);padding:16px;max-height:86vh;overflow:auto}
+.sheet h3{margin:0 0 6px;font-size:20px;font-weight:900;line-height:1.25}
+.sheet p{margin:0 0 10px}
+.sheet label{display:block;font-size:14px;font-weight:700;margin:8px 0 4px}
+.toast{position:fixed;left:50%;top:110px;transform:translateX(-50%);z-index:21;background:var(--blk);color:#fff;border-radius:12px;padding:10px 14px;font-size:14px;max-width:92vw}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;width:0;background:var(--yel)}
+</style>
+</head>
+<body>
+<div class="top" id="top"><b id="st">위치 찾는 중…</b><span id="sub">이 화면을 켜 두면 송전선로 근처에서 알려 드려요</span></div>
+<div class="hz"></div>
+<div class="wrap">
+  <div class="card">
+    <div class="fig" id="fig"><div class="nod" id="nod">송전선로 300m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span></div>
+    <div class="kv">
+      <div><small>붐~전선 최소</small><b id="kMin">—</b></div>
+      <div><small>법정 이격</small><b id="kLeg">—</b></div>
+      <div><small>전선까지 수평</small><b id="kH">—</b></div>
+    </div>
+    <p class="note" id="reach"></p>
+  </div>
+
+  <div class="card"><h2>붐을 움직여 보기</h2>
+    <div class="row"><label for="bl">붐 길이</label><input type="range" id="bl" min="3" max="70" step="0.5"><output id="blo"></output></div>
+    <div class="row"><label for="be">붐 각도</label><input type="range" id="be" min="0" max="85" step="1"><output id="beo"></output></div>
+    <div class="row"><label for="sw">방향(북=0)</label><input type="range" id="sw" min="0" max="359" step="1"><output id="swo"></output></div>
+    <div class="row"><label for="rp">와이어</label><input type="range" id="rp" min="0" max="40" step="0.5"><output id="rpo"></output></div>
+    <p class="note">지면은 철탑 기초와 같은 높이로 봅니다. 전선 처짐은 여름 한낮 기준으로 넉넉하게(안전 쪽으로) 잡았어요.</p>
+  </div>
+
+  <div class="card"><h2>정차 확인</h2>
+    <div class="bar"><i id="dwB"></i></div>
+    <p class="note" id="dwN">송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.</p>
+    <div class="btns"><button id="bPlan" class="go">작업 예정 알리기</button><button id="bDone" hidden>작업 끝</button></div>
+    <p class="note" id="ackN"></p>
+  </div>
+
+  <div class="card"><h2>내 장비</h2>
+    <div class="row"><label for="eq">장비</label><select id="eq" style="grid-column:2/4"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select></div>
+    <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
+    <div class="row"><label for="ph">내 연락처</label><input id="ph" type="tel" inputmode="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
+    <div class="btns" style="margin-top:8px"><button id="bSnd">🔔 경보음 켜기</button><button id="bTest">🧪 시험 모드</button></div>
+    <div id="testBox" hidden>
+      <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 위도·경도를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
+      <div class="row"><label for="tla">위도</label><input id="tla" inputmode="decimal" placeholder="35.1234567" style="grid-column:2/4"></div>
+      <div class="row"><label for="tln">경도</label><input id="tln" inputmode="decimal" placeholder="128.9876543" style="grid-column:2/4"></div>
+      <button id="bTgo" style="width:100%">이 위치로 시험</button>
+    </div>
+    <p class="note">이 화면이 켜져 있는 동안만 위치를 확인해요(앱으로 설치하면 화면이 꺼져도 동작). 위치는 근처에 선로가 있는지 확인할 때와 [작업 예정]을 눌렀을 때만 서버로 갑니다.</p>
+  </div>
+</div>
+<div class="sheet" id="sh" hidden></div>
+<div class="toast" id="ts" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+{
+const SUPABASE_URL="https://cyctshvdqhgdglkdehba.supabase.co", SUPABASE_KEY="sb_publishable_AyUXHnUPDy26XSHCINLZJg_h9EKL6Dx";
+const sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}}):null;
+const $=id=>document.getElementById(id);
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let TOKEN=ls.get('oemul-token');if(!TOKEN){TOKEN=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36)+Math.random().toString(36).slice(2));ls.set('oemul-token',TOKEN);}
+const S=Object.assign({eq:'crane',bm:40,ph:'',bl:25,be:50,sw:0,rp:5},JSON.parse(ls.get('oemul-me')||'{}'));
+const save=()=>ls.set('oemul-me',JSON.stringify(S));
+const EQN={crane:'이동식 크레인',pump:'콘크리트 펌프카',lift:'고소작업차'};
+const GEO={154:{h:[30,37,44],o:[5,5.8,5],top:50},345:{h:[40,50,60],o:[7.5,8.5,7.5],top:68},765:{h:[55,70,85],o:[12,14,12],top:95}};
+const legal=kv=>{const vg=kv/Math.sqrt(3);return (300+(vg>50?Math.ceil((vg-50)/10)*10:0))/100;};
+
+// ---------- 상태 ----------
+const ST={pos:null,acc:null,test:false,span:null,spanAt:0,spanPos:null,anchor:null,since:0,stage:'idle',snooze:0,quiet:JSON.parse(ls.get('oemul-quiet')||'[]'),planned:ls.get('oemul-planned')==='1',snd:false,ac:null,lastDanger:0,res:null,dangerSent:false};
+const mmss=s=>Math.floor(s/60)+'분 '+String(Math.floor(s%60)).padStart(2,'0')+'초';
+const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(x)));};
+function toast(t){const e=$('ts');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,4500);}
+
+// ---------- 서버: 근처 경간 ----------
+async function fetchSpan(force){
+  if(!sb||!ST.pos)return;
+  const now=Date.now(),moved=ST.spanPos?hav(ST.spanPos,ST.pos):1e9;
+  if(!force&&now-ST.spanAt<(ST.span?60e3:30e3)&&moved<40)return;
+  ST.spanAt=now;ST.spanPos=ST.pos.slice();
+  try{const {data,error}=await sb.rpc('oemul_span',{p_lat:ST.pos[0],p_lng:ST.pos[1]});if(error)throw error;
+    ST.span=data&&data.near?data:null;ST.err='';}
+  catch(e){ST.err=/oemul_span|PGRST202|42883/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요 (관리자: supabase_oemul.sql 실행)':'인터넷 연결이 약해요';}
+  build();paint();
+}
+
+// ---------- 거리 계산 ----------
+const sub=(p,q)=>[p[0]-q[0],p[1]-q[1],p[2]-q[2]],dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+function segSeg(p1,q1,p2,q2){
+  const d1=sub(q1,p1),d2=sub(q2,p2),r=sub(p1,p2),a=dot(d1,d1),e=dot(d2,d2),f=dot(d2,r);let s=0,t=0;
+  if(a<1e-9&&e<1e-9){}else if(a<1e-9){t=Math.min(1,Math.max(0,f/e));}
+  else{const c=dot(d1,r);if(e<1e-9){s=Math.min(1,Math.max(0,-c/a));}
+    else{const b=dot(d1,d2),den=a*e-b*b;s=den>1e-12?Math.min(1,Math.max(0,(b*f-c*e)/den)):0;t=(b*s+f)/e;
+      if(t<0){t=0;s=Math.min(1,Math.max(0,-c/a));}else if(t>1){t=1;s=Math.min(1,Math.max(0,(b-c)/a));}}}
+  const c1=[p1[0]+d1[0]*s,p1[1]+d1[1]*s,p1[2]+d1[2]*s],c2=[p2[0]+d2[0]*t,p2[1]+d2[1]*t,p2[2]+d2[2]*t];
+  return {d:Math.sqrt(dot(sub(c1,c2),sub(c1,c2))),c1,c2};
+}
+// 좌표: x=동(m), y=북(m), z=높이(m) · 원점=경간 시작 철탑
+let M=null;
+function model(){
+  const sp=ST.span;if(!sp)return null;
+  const kv=GEO[sp.kv]?sp.kv:154,g=GEO[kv],lat0=sp.a.lat,lng0=sp.a.lng,kx=111320*Math.cos(lat0*Math.PI/180),kz=110574;
+  const xy=(la,ln)=>[(ln-lng0)*kx,(la-lat0)*kz];
+  const A=[0,0],B=xy(sp.b.lat,sp.b.lng),L=Math.hypot(B[0],B[1])||1,n=[-B[1]/L,B[0]/L];
+  const sc=d=>(+d.h>0?+d.h/g.top:1),hA=sc(sp.a),hB=sc(sp.b),sag=0.035*L;   // 여름 한낮 수준으로 넉넉히
+  const W=[];
+  for(const s of[-1,1])for(let l=0;l<3;l++){const pts=[];
+    for(let j=0;j<=40;j++){const u=j/40;pts.push([u*B[0]+n[0]*s*g.o[l],u*B[1]+n[1]*s*g.o[l],g.h[l]*(hA+(hB-hA)*u)-4*sag*u*(1-u)]);}
+    W.push({s,l,pts});}
+  const me=ST.pos?xy(ST.pos[0],ST.pos[1]):[L/2,30];
+  return {kv,g,L,B,n,W,me,xy,hA,hB,leg:legal(kv)};
+}
+function boom(sw,el,len){
+  const r=Math.PI/180,P0=[M.me[0],M.me[1],2.5],c=Math.cos(el*r),T=[P0[0]+len*c*Math.sin(sw*r),P0[1]+len*c*Math.cos(sw*r),P0[2]+len*Math.sin(el*r)];
+  const segs=[[P0,T]];if(S.rp>0)segs.push([T,[T[0],T[1],Math.max(0,T[2]-S.rp)]]);return segs;}
+function nearest(segs){let best={d:1e9};
+  for(const w of M.W)for(let j=0;j<w.pts.length-1;j++)for(const[a,b]of segs){const r=segSeg(a,b,w.pts[j],w.pts[j+1]);if(r.d<best.d)best=Object.assign(r,{w,j});}
+  return best;}
+function hDist(){let m=1e9;for(const w of M.W)for(const p of w.pts)m=Math.min(m,Math.hypot(p[0]-M.me[0],p[1]-M.me[1]));return m;}
+function evaluate(){
+  if(!M){ST.res=null;return;}
+  const b=nearest(boom(S.sw,S.be,S.bl)),warn=M.leg+3;
+  const lv=b.d<M.leg?'d':b.d<warn?'c':'s';
+  let mxAll=99;for(let a=0;a<360;a+=15){let ok=0;for(let L=3;L<=S.bm;L+=2){if(nearest(boom(a,S.be,L)).d<warn)break;ok=L;}mxAll=Math.min(mxAll,ok);}
+  let mx=0;for(let L=3;L<=S.bm;L+=0.5){if(nearest(boom(S.sw,S.be,L)).d<warn)break;mx=L;}
+  ST.res={b,lv,warn,mx,mxAll,h:hDist()};
+}
+
+// ---------- 3D (그 경간만) ----------
+let R3=null;
+function build(){
+  M=model();evaluate();
+  const fig=$('fig');
+  if(!M){$('nod').hidden=false;$('hint').hidden=true;if(R3){R3.ren.domElement.remove();R3=null;}return;}
+  $('nod').hidden=true;$('hint').hidden=false;
+  if(typeof THREE==='undefined'){$('nod').hidden=false;$('nod').textContent='3D를 불러오지 못했어요 (인터넷 확인)';return;}
+  if(!R3){const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(2,devicePixelRatio||1));fig.appendChild(ren.domElement);
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0xcfe0ee);const cam=new THREE.PerspectiveCamera(50,1,1,5000);
+    const ctl=new THREE.OrbitControls(cam,ren.domElement);ctl.maxPolarAngle=Math.PI*0.49;
+    scene.add(new THREE.HemisphereLight(0xffffff,0x667755,1.0));const dl=new THREE.DirectionalLight(0xffffff,.6);dl.position.set(200,400,100);scene.add(dl);
+    R3={ren,scene,cam,ctl,grp:null,first:true};
+    const loop=()=>{if(!R3)return;const w=fig.clientWidth,h=fig.clientHeight;if(ren.domElement.width!==Math.round(w*ren.getPixelRatio())){ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}ctl.update();ren.render(scene,cam);requestAnimationFrame(loop);};loop();}
+  draw3();
+}
+const V=p=>new THREE.Vector3(p[0],p[2],-p[1]);   // 북=-z, 높이=y
+function label(t,bg){const c=document.createElement('canvas');c.width=420;c.height=110;const x=c.getContext('2d');x.fillStyle=bg;x.fillRect(0,0,420,110);x.fillStyle='#fff';x.font='bold 56px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t,210,58);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.renderOrder=9;return s;}
+function draw3(){
+  if(!R3||!M)return;const{scene}=R3;
+  if(R3.grp){scene.remove(R3.grp);R3.grp.traverse(o=>{o.geometry&&o.geometry.dispose();if(o.material){o.material.map&&o.material.map.dispose();o.material.dispose();}});}
+  const G=new THREE.Group();R3.grp=G;scene.add(G);
+  const mid=[(M.B[0]+M.me[0])/2,(M.B[1]+M.me[1])/2];
+  const gr=new THREE.Mesh(new THREE.PlaneGeometry(1400,1400),new THREE.MeshLambertMaterial({color:0x8fa781}));gr.rotation.x=-Math.PI/2;gr.position.set(M.B[0]/2,0,-M.B[1]/2);G.add(gr);
+  const grid=new THREE.GridHelper(1400,70,0x6f8762,0x7f9772);grid.position.copy(gr.position);grid.position.y=.05;G.add(grid);
+  // 철탑
+  const steel=new THREE.MeshLambertMaterial({color:0x5f6870});
+  [[0,0,M.hA],[M.B[0],M.B[1],M.hB]].forEach(([x,y,hs],k)=>{const top=M.g.top*hs,bw=Math.max(6,top*.16);
+    for(const[i,j]of[[1,1],[1,-1],[-1,1],[-1,-1]]){const a=V([x+i*bw/2,y+j*bw/2,0]),b=V([x+i*1.2,y+j*1.2,top]);const len=a.distanceTo(b),m=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,len,6),steel);m.position.copy(a).lerp(b,.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize());G.add(m);}
+    M.g.h.forEach((h,l)=>{const w=M.g.o[l]*2+2,arm=new THREE.Mesh(new THREE.BoxGeometry(w,.8,1),steel);arm.position.copy(V([x,y,h*hs]));arm.rotation.y=Math.atan2(M.B[1],M.B[0]);arm.rotateY(Math.PI/2);G.add(arm);});
+    const lb=label('No.'+(k?ST.span.b.label:ST.span.a.label),'rgba(22,24,27,.85)');lb.position.copy(V([x,y,top+8]));lb.scale.set(22,6,1);G.add(lb);});
+  // 전선 + 금지 공간(법정 이격 관)
+  const near=ST.res&&ST.res.b.w;
+  M.W.forEach(w=>{const pts=w.pts.map(V);G.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x1f5fbf})));
+    const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),40,M.leg,10,false),new THREE.MeshBasicMaterial({color:0xd7261e,transparent:true,opacity:w===near?.32:.14,depthWrite:false}));G.add(tube);});
+  // 장비
+  const yel=new THREE.MeshLambertMaterial({color:0xffcc00}),blk=new THREE.MeshLambertMaterial({color:0x222222});
+  const body=new THREE.Mesh(new THREE.BoxGeometry(9,3,2.6),yel);body.position.copy(V([M.me[0],M.me[1],1.6]));body.rotation.y=-S.sw*Math.PI/180+Math.PI/2;G.add(body);
+  const segs=boom(S.sw,S.be,S.bl);
+  segs.forEach(([a,b],i)=>{const A=V(a),B=V(b),len=A.distanceTo(B);if(len<.1)return;const m=new THREE.Mesh(new THREE.CylinderGeometry(i?.12:.55,i?.12:.7,len,8),i?blk:yel);m.position.copy(A).lerp(B,.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),B.clone().sub(A).normalize());G.add(m);});
+  // 가장 가까운 두 점 사이
+  if(ST.res){const r=ST.res,col=r.lv==='d'?0xd7261e:r.lv==='c'?0xd99a00:0x1f8a4c;
+    const dl=new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(r.b.c1),V(r.b.c2)]),new THREE.LineDashedMaterial({color:col,dashSize:1.5,gapSize:1}));dl.computeLineDistances();dl.renderOrder=8;G.add(dl);
+    const lb=label(r.b.d.toFixed(1)+' m',r.lv==='d'?'#d7261e':r.lv==='c'?'#b8860b':'#1f8a4c');lb.position.copy(V(r.b.c1).lerp(V(r.b.c2),.5));lb.position.y+=3;lb.scale.set(16,4.2,1);G.add(lb);}
+  if(R3.first){R3.first=false;
+    const u=Math.max(0,Math.min(1,(M.me[0]*M.B[0]+M.me[1]*M.B[1])/(M.L*M.L))),cp=[u*M.B[0],u*M.B[1]];
+    let vx=M.me[0]-cp[0],vy=M.me[1]-cp[1],vl=Math.hypot(vx,vy);if(vl<5){vx=M.n[0];vy=M.n[1];vl=1;}
+    R3.ctl.target.copy(V([(M.me[0]+cp[0])/2,(M.me[1]+cp[1])/2,15]));
+    R3.cam.position.copy(V([M.me[0]+vx/vl*70,M.me[1]+vy/vl*70,45]));}
+}
+
+// ---------- 화면 ----------
+const fmt={bl:v=>v+'m',be:v=>v+'°',sw:v=>['북','북동','동','남동','남','남서','서','북서'][Math.round(v/45)%8],rp:v=>v+'m'};
+function load(){['bl','be','sw','rp'].forEach(k=>{$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k]);});$('bl').max=S.bm;$('eq').value=S.eq;$('bm').value=S.bm;$('ph').value=S.ph;}
+function paint(){
+  const top=$('top'),r=ST.res;
+  if(!ST.pos){top.className='top';$('st').textContent=ST.geoErr||'위치 찾는 중…';$('sub').textContent='위치 권한을 허용해 주세요';return;}
+  if(!M){top.className='top';$('st').textContent='근처에 송전선로 없음';$('sub').textContent=ST.err||('이 화면을 켜 두면 300m 안에 들어올 때 알려 드려요'+(ST.acc?` · 위치 오차 ±${Math.round(ST.acc)}m`:''));
+    ['kMin','kLeg','kH'].forEach(k=>$(k).textContent='—');$('reach').textContent='';return;}
+  const sp=ST.span;
+  $('kMin').textContent=r.b.d.toFixed(1)+'m';$('kLeg').textContent=M.leg.toFixed(1)+'m';$('kH').textContent=Math.round(r.h)+'m';
+  $('reach').textContent=`이 붐 각도(${S.be}°)로 어느 방향이든 안전하게 펼 수 있는 길이: ${r.mxAll<3?'없음':r.mxAll+'m까지'} · 지금 방향으로는 ${r.mx<3?'펼 수 없음':r.mx+'m까지'}`;
+  const nm=`${sp.line_name} No.${sp.a.label}→No.${sp.b.label}`;
+  if(r.lv==='d'){top.className='top d';$('st').textContent=`⚠ 위험 · 전선까지 ${r.b.d.toFixed(1)}m`;$('sub').textContent=`법정 이격 ${M.leg.toFixed(1)}m 안이에요 · 붐을 내리거나 반대로 돌리세요`;}
+  else if(!ST.planned){top.className='top n';$('st').textContent='송전선로 근처예요';$('sub').textContent=nm+` · 전선까지 수평 ${Math.round(r.h)}m`;}
+  else if(r.lv==='c'){top.className='top c';$('st').textContent=`주의 · 전선까지 ${r.b.d.toFixed(1)}m`;$('sub').textContent=nm+' · 작업 예정 등록됨';}
+  else{top.className='top s';$('st').textContent=`안전 · 전선까지 ${r.b.d.toFixed(1)}m`;$('sub').textContent=nm+' · 작업 예정 등록됨';}
+  $('bPlan').hidden=ST.planned;$('bDone').hidden=!ST.planned;
+}
+function alarm(){if(!ST.res||ST.res.lv!=='d')return;const now=Date.now();if(now-ST.lastDanger<600)return;ST.lastDanger=now;
+  try{navigator.vibrate&&navigator.vibrate([250,80,250]);}catch(e){}
+  if(ST.snd&&ST.ac){try{const o=ST.ac.createOscillator(),g=ST.ac.createGain();o.type='square';o.frequency.value=1250;g.gain.value=.2;o.connect(g);g.connect(ST.ac.destination);o.start();o.stop(ST.ac.currentTime+.2);}catch(e){}}
+  if(ST.planned&&!ST.dangerSent){ST.dangerSent=true;report('danger');}}
+setInterval(alarm,300);
+function refresh(){evaluate();paint();draw3();if(ST.res&&ST.res.lv!=='d'&&ST.dangerSent){ST.dangerSent=false;if(ST.planned)report('planned');}}
+
+// ---------- 정차 감지 ----------
+const quietHere=()=>ST.pos&&ST.quiet.some(q=>hav(q,ST.pos)<50);
+function dwell(){
+  if(!M||!ST.pos||ST.planned){$('dwB').style.width='0';$('dwN').textContent=ST.planned?'작업 예정을 알렸어요. 근처 알림은 더 띄우지 않고, 붐이 법정 이격 안으로 들어갈 때만 경보합니다.':'송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.';return;}
+  if(!ST.anchor||hav(ST.anchor,ST.pos)>25){ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
+  const lim=(ST.res.h<=30?3:10)*60,sec=(Date.now()-ST.since)/1000*(ST.test?10:1),pct=Math.min(100,sec/lim*100);
+  $('dwB').style.width=pct+'%';
+  $('dwN').textContent=quietHere()?'이 자리는 [작업 아님]으로 표시했어요.':`이 자리에 ${mmss(sec)}째 서 있어요 · ${lim/60}분이 되면 알려 드려요${ST.res.h<=30?' (전선 바로 밑이라 짧게)':''}`;
+  if(quietHere())return;
+  if(ST.stage==='idle'&&sec>=lim/2){ST.stage='pre';toast('🔕 근처에 송전선로가 있어요');}
+  if(ST.stage!=='alert'&&sec>=lim&&sec>=ST.snooze){ST.stage='alert';showAlert(sec);}
+}
+setInterval(dwell,1000);
+function sheet(h){const e=$('sh');e.innerHTML=h;e.hidden=false;return e;}
+function showAlert(sec){
+  const sp=ST.span;
+  sheet(`<h3>⚠ 근처에 ${sp.kv}kV 송전선로가 있어요</h3>
+  <p>이곳에 ${mmss(sec)}째 서 있어요. 전선까지 수평으로 약 ${Math.round(ST.res.h)}m예요. 붐이나 와이어가 전선 가까이 가면 닿지 않아도 감전될 수 있어요.</p>
+  <p><b>여기서 작업하실 예정이면 [작업 예정]을 눌러 주세요.</b> 관할 전력지사 근무자에게 알려 안전하게 작업하도록 도와드리고, 그 뒤로는 이 알림을 다시 띄우지 않아요.</p>
+  <div class="btns"><button class="go" id="a1">작업 예정</button><button id="a2">작업 아님</button><button id="a3">5분 뒤 다시</button></div>`);
+  try{navigator.vibrate&&navigator.vibrate([300,100,300]);}catch(e){}
+  $('a1').onclick=planForm;
+  $('a2').onclick=()=>{ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
+  $('a3').onclick=()=>{ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
+}
+function planForm(){
+  if(!M){toast('송전선로 300m 안에서만 알릴 수 있어요');return;}
+  sheet(`<h3>작업 예정 알리기</h3>
+  <label for="pw">작업 내용</label><select id="pw"><option>자재 인양</option><option>콘크리트 타설</option><option>고소작업</option><option>수목·간판 작업</option><option>기타</option></select>
+  <label for="pt">작업 시간</label><select id="pt"><option>1시간 이내</option><option>반나절</option><option>하루</option><option>여러 날</option></select>
+  <label for="pp">내 연락처</label><input id="pp" type="tel" inputmode="tel" value="${(S.ph||'').replace(/[^0-9-]/g,'')}" placeholder="010-0000-0000">
+  <div class="btns" style="margin-top:12px"><button class="go" id="pg">관할 근무자에게 보내기</button><button id="pc">취소</button></div>`);
+  $('pc').onclick=()=>{$('sh').hidden=true;ST.stage='pre';ST.snooze=((Date.now()-ST.since)/1000*(ST.test?10:1))+300;};
+  $('pg').onclick=async()=>{S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
+    const ok=await report('planned',$('pw').value,$('pt').value);
+    if(!ok){$('pg').disabled=false;return;}
+    ST.planned=true;ls.set('oemul-planned','1');
+    sheet(`<h3>✔ 관할 근무자에게 알렸어요</h3><p>이제 이 현장에서는 '근처에 송전선로' 알림을 다시 띄우지 않아요.</p><p>다만 붐·와이어가 전선 <b>${M.leg.toFixed(1)}m 안</b>으로 들어가는 순간에는 경보가 울리고 근무자에게도 알려져요.</p><div class="btns"><button class="go" id="ok">확인</button></div>`);
+    $('ok').onclick=()=>{$('sh').hidden=true;};paint();dwell();pollMine();};
+}
+async function report(status,work,dur){
+  if(!sb){toast('서버에 연결할 수 없어요');return false;}
+  try{const {data,error}=await sb.rpc('oemul_report',{p_token:TOKEN,p_eq:S.eq,p_boom:+S.bm||null,p_lat:ST.pos?ST.pos[0]:null,p_lng:ST.pos?ST.pos[1]:null,p_acc:ST.acc,p_work:work||'',p_dur:dur||'',p_phone:S.ph||'',p_status:status,p_clear:ST.res?Math.round(ST.res.b.d*10)/10:null});
+    if(error)throw error;return true;}
+  catch(e){toast('보내지 못했어요: '+(/300m/.test(e.message||'')?'송전선로 300m 안이 아니에요':/oemul_report|PGRST202/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요':'인터넷 연결을 확인해 주세요'));return false;}
+}
+async function pollMine(){
+  if(!sb||!ST.planned)return;
+  try{const {data}=await sb.rpc('oemul_mine',{p_token:TOKEN});
+    if(data&&data.status==='done'){ST.planned=false;ls.set('oemul-planned','');paint();}
+    $('ackN').textContent=data&&data.ack_name?`✔ 관할 근무자 ${data.ack_name} 님이 확인했어요`:ST.planned?'관할 근무자 확인을 기다리는 중…':'';}catch(e){}
+}
+setInterval(pollMine,30e3);
+$('bPlan').onclick=planForm;
+$('bDone').onclick=async()=>{if(await report('done')){ST.planned=false;ls.set('oemul-planned','');ST.anchor=null;$('ackN').textContent='작업 끝을 알렸어요. 수고하셨습니다.';paint();}};
+
+// ---------- 위치 ----------
+function onPos(la,ln,acc){ST.pos=[la,ln];ST.acc=acc;fetchSpan();if(M){M=model();}refresh();}
+function startGeo(){
+  if(!navigator.geolocation){ST.geoErr='이 기기는 위치를 못 받아요';paint();return;}
+  navigator.geolocation.watchPosition(p=>{if(!ST.test)onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy);},
+    e=>{ST.geoErr=e.code===1?'위치 권한이 꺼져 있어요':'위치를 찾지 못했어요';paint();},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+}
+startGeo();
+
+// ---------- 조작 ----------
+['bl','be','sw','rp'].forEach(k=>$(k).addEventListener('input',()=>{S[k]=+$(k).value;$(k+'o').textContent=fmt[k](S[k]);save();refresh();}));
+$('eq').onchange=()=>{S.eq=$('eq').value;save();};
+$('bm').onchange=()=>{const v=parseFloat($('bm').value);if(v>=3&&v<=80){S.bm=v;$('bl').max=v;if(S.bl>v){S.bl=v;$('bl').value=v;$('blo').textContent=v+'m';}save();refresh();}};
+$('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save();};
+$('bSnd').onclick=()=>{ST.snd=!ST.snd;$('bSnd').textContent=ST.snd?'🔕 경보음 끄기':'🔔 경보음 켜기';if(ST.snd){try{ST.ac=ST.ac||new (window.AudioContext||window.webkitAudioContext)();ST.ac.resume();}catch(e){ST.snd=false;}}};
+$('bTest').onclick=()=>{$('testBox').hidden=!$('testBox').hidden;};
+$('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln').value);if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)){toast('위도·경도를 숫자로 넣어 주세요');return;}
+  ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true);toast('시험 모드: 정차 시간이 10배 빠르게 갑니다');};
+load();paint();pollMine();
+}
+</script>
+</body>
+</html>
