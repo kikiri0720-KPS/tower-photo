@@ -65,7 +65,6 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
     <div class="row"><label for="bl">붐 길이</label><input type="range" id="bl" min="3" max="70" step="0.5"><output id="blo"></output></div>
     <div class="row"><label for="be">붐 각도</label><input type="range" id="be" min="0" max="85" step="1"><output id="beo"></output></div>
     <div class="row"><label for="sw">방향(북=0)</label><input type="range" id="sw" min="0" max="359" step="1"><output id="swo"></output></div>
-    <div class="row"><label for="rp">와이어</label><input type="range" id="rp" min="0" max="40" step="0.5"><output id="rpo"></output></div>
     <p class="note">지면은 철탑 기초와 같은 높이로 봅니다. 전선 처짐은 여름 한낮 기준으로 넉넉하게(안전 쪽으로) 잡았어요.</p>
   </div>
 
@@ -79,7 +78,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
   <div class="card"><h2>내 장비</h2>
     <div class="row"><label for="eq">장비</label><select id="eq" style="grid-column:2/4"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select></div>
     <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
-    <div class="row"><label for="ph">내 연락처</label><input id="ph" type="tel" inputmode="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
+    <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
     <div class="btns" style="margin-top:8px"><button id="bSnd">🔔 경보음 켜기</button><button id="bTest">🧪 시험 모드</button></div>
     <div id="testBox" hidden>
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 위도·경도를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
@@ -104,7 +103,7 @@ const sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,
 const $=id=>document.getElementById(id);
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let TOKEN=ls.get('oemul-token');if(!TOKEN){TOKEN=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36)+Math.random().toString(36).slice(2));ls.set('oemul-token',TOKEN);}
-const S=Object.assign({eq:'crane',bm:40,ph:'',bl:25,be:50,sw:0,rp:5},JSON.parse(ls.get('oemul-me')||'{}'));
+const S=Object.assign({eq:'crane',bm:40,ph:'',bl:25,be:50,sw:0},JSON.parse(ls.get('oemul-me')||'{}'));S.rp=0;   // 와이어는 따로 안 봄 (붐만)
 const save=()=>ls.set('oemul-me',JSON.stringify(S));
 const EQN={crane:'이동식 크레인',pump:'콘크리트 펌프카',lift:'고소작업차'};
 const GEO={154:{h:[30,37,44],o:[5,5.8,5],top:50},345:{h:[40,50,60],o:[7.5,8.5,7.5],top:68},765:{h:[55,70,85],o:[12,14,12],top:95}};
@@ -223,8 +222,8 @@ function draw3(){
 }
 
 // ---------- 화면 ----------
-const fmt={bl:v=>v+'m',be:v=>v+'°',sw:v=>['북','북동','동','남동','남','남서','서','북서'][Math.round(v/45)%8],rp:v=>v+'m'};
-function load(){['bl','be','sw','rp'].forEach(k=>{$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k]);});$('bl').max=S.bm;$('eq').value=S.eq;$('bm').value=S.bm;$('ph').value=S.ph;}
+const fmt={bl:v=>v+'m',be:v=>v+'°',sw:v=>['북','북동','동','남동','남','남서','서','북서'][Math.round(v/45)%8]};
+function load(){['bl','be','sw'].forEach(k=>{$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k]);});$('bl').max=S.bm;$('eq').value=S.eq;$('bm').value=S.bm;$('ph').value=S.ph;}
 function paint(){
   const top=$('top'),r=ST.res;
   if(!ST.pos){top.className='top';$('st').textContent=ST.geoErr||'위치 찾는 중…';$('sub').textContent='위치 권한을 허용해 주세요';return;}
@@ -250,6 +249,7 @@ function refresh(){evaluate();paint();draw3();if(ST.res&&ST.res.lv!=='d'&&ST.dan
 // ---------- 정차 감지 ----------
 const quietHere=()=>ST.pos&&ST.quiet.some(q=>hav(q,ST.pos)<50);
 function dwell(){
+  if(!ls.get('oemul-setup'))return;
   if(!M||!ST.pos||ST.planned){$('dwB').style.width='0';$('dwN').textContent=ST.planned?'작업 예정을 알렸어요. 근처 알림은 더 띄우지 않고, 붐이 법정 이격 안으로 들어갈 때만 경보합니다.':'송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.';return;}
   if(!ST.anchor||hav(ST.anchor,ST.pos)>25){ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
   const lim=(ST.res.h<=30?3:10)*60,sec=(Date.now()-ST.since)/1000*(ST.test?10:1),pct=Math.min(100,sec/lim*100);
@@ -277,7 +277,7 @@ function planForm(){
   sheet(`<h3>작업 예정 알리기</h3>
   <label for="pw">작업 내용</label><select id="pw"><option>자재 인양</option><option>콘크리트 타설</option><option>고소작업</option><option>수목·간판 작업</option><option>기타</option></select>
   <label for="pt">작업 시간</label><select id="pt"><option>1시간 이내</option><option>반나절</option><option>하루</option><option>여러 날</option></select>
-  <label for="pp">내 연락처</label><input id="pp" type="tel" inputmode="tel" value="${(S.ph||'').replace(/[^0-9-]/g,'')}" placeholder="010-0000-0000">
+  <label for="pp">내 연락처</label><input id="pp" name="tel" type="tel" inputmode="tel" autocomplete="tel" value="${(S.ph||'').replace(/[^0-9-]/g,'')}" placeholder="010-0000-0000">
   <div class="btns" style="margin-top:12px"><button class="go" id="pg">관할 근무자에게 보내기</button><button id="pc">취소</button></div>`);
   $('pc').onclick=()=>{$('sh').hidden=true;ST.stage='pre';ST.snooze=((Date.now()-ST.since)/1000*(ST.test?10:1))+300;};
   $('pg').onclick=async()=>{S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
@@ -315,7 +315,7 @@ function startGeo(){
 startGeo();
 
 // ---------- 조작 ----------
-['bl','be','sw','rp'].forEach(k=>$(k).addEventListener('input',()=>{S[k]=+$(k).value;$(k+'o').textContent=fmt[k](S[k]);save();refresh();}));
+['bl','be','sw'].forEach(k=>$(k).addEventListener('input',()=>{S[k]=+$(k).value;$(k+'o').textContent=fmt[k](S[k]);save();refresh();}));
 $('eq').onchange=()=>{S.eq=$('eq').value;save();};
 $('bm').onchange=()=>{const v=parseFloat($('bm').value);if(v>=3&&v<=80){S.bm=v;$('bl').max=v;if(S.bl>v){S.bl=v;$('bl').value=v;$('blo').textContent=v+'m';}save();refresh();}};
 $('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save();};
@@ -327,7 +327,15 @@ function demo(){ST.demo=true;ST.test=true;ST.planned=false;ST.anchor=null;
   ST.span={near:true,kv:154,line_name:'154kV 예시 T/L',a:{label:'21',lat:35.2,lng:128.95,h:null},b:{label:'22',lat:35.2006,lng:128.9535,h:null},dist:24};
   if(R3)R3.first=true;onPos(35.20052,128.95168,5);build();paint();toast('예시 경간: 실제 선로가 아니에요 · 정차 시간 10배 빠르게');}
 $('bDemo').onclick=demo;
-load();paint();pollMine();
+function firstRun(){if(ls.get('oemul-setup'))return;
+  sheet(`<h3>처음 한 번만 적어 주세요</h3><p>다음부터는 자동으로 들어가요. 작업 예정을 알릴 때 관할 근무자가 이 번호로 연락드려요.</p>
+  <label for="f1">장비</label><select id="f1"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select>
+  <label for="f2">붐 최대 길이 (m)</label><input id="f2" type="number" inputmode="decimal" min="3" max="80" value="${S.bm}">
+  <label for="f3">내 연락처</label><input id="f3" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" value="${S.ph||''}">
+  <div class="btns" style="margin-top:12px"><button class="go" id="f4">저장</button></div>`);
+  $('f1').value=S.eq;
+  $('f4').onclick=()=>{S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');load();$('sh').hidden=true;refresh();};}
+load();paint();pollMine();firstRun();
 if(location.hash==='#demo'||!/github\.io$/.test(location.hostname))demo();
 }
 </script>
