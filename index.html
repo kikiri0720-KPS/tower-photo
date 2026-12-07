@@ -1445,7 +1445,7 @@ function buildAll(){
   {const mk=(arr,color)=>{const gg=new T.BufferGeometry();gg.setAttribute('position',new T.Float32BufferAttribute(arr,3));return new T.LineSegments(gg,new T.LineBasicMaterial({color}));};
    const wires=new T.Group();wires.add(mk(ph,wireC));if(gwA.length)wires.add(mk(gwA,steel));wires.visible=showWires;world.add(wires);world.userData.wires=wires;}
   patchBack(keepP);
-  scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){}
+  scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){if(FAULT)say('고장점 그리기 오류 (화면 캡처해 주세요): '+(e&&e.message||e),true);}  /* v21.98 */
   towers=all; pathInfo=null; strobes=[];
   // 번호표: 선로 색 + 번호, 누르면 그 선로로 들어감
   towers.forEach(t=>{
@@ -1823,7 +1823,7 @@ function build(){
   pl.computeLineDistances(); pl.visible=showPath; world.add(pl); world.userData.path=pl;
   pathInfo={pts,cum,dirs,towerS,total:cum[cum.length-1]||1};
   patchBack(keepP);
-  scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){}
+  scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){if(FAULT)say('고장점 그리기 오류 (화면 캡처해 주세요): '+(e&&e.message||e),true);}  /* v21.98 */
 
   // 라벨
   towers.forEach(t=>{
@@ -5377,7 +5377,8 @@ function openFault(pre){
       const nm=k=>(k.ry?k.ry+'Ry ':'')+(k.ss?k.ss+' ':'')+k.km+'km';
             say(r.km.length?`${r.line?LN(r.line)+' · ':''}거리 ${r.km.map(nm).join(', ')} 를 읽었어요.${extra.length?` 같은 변전소 두 번째 값(${extra.map(nm).join(', ')})은 참고로만 — 첫 값을 넣었어요.`:''}${used&&!used.ss?` 변전소 이름이 없어 선로 이름 앞쪽 ${A.value} S/S(${NO(l.towers[0].label).replace(/<[^>]+>/g,'')} 쪽)에서 잰 거리로 넣었어요.`:''}`:'메시지에 km 거리가 없어요. 거리를 직접 넣어 주세요.',true);};
     const go=el('button','primary','📍 표시');go.type='button';
-    go.onclick=()=>{const l=lines.find(x=>x.id===sel.value);
+    go.onclick=()=>{try{goRun();}catch(e){say('📍 표시 오류 (화면 캡처해 주세요): '+(e&&e.message||e),true);}};  // v21.98: 오류를 숨기지 않고 보여 줌
+    const goRun=()=>{const l=lines.find(x=>x.id===sel.value);
       const pts=[];[['A',A,KA],['B',B,KB]].forEach(([end,s,k])=>{const km=parseFloat(k.value);if(km>=0&&k.value!=='')pts.push({end,ss:s.value.trim()||(end==='A'?'기점':'종점'),km});});
       // v21.95: 지중·인출 km를 지우거나 고친 것은 표정 거리가 없어도 먼저 저장
       // 선로에 변전소 이름·지중 길이 저장 (고칠 수 있는 사람만)
