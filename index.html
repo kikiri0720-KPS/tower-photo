@@ -4783,9 +4783,9 @@ async function eqShowMap(r){if(!r||r.lat==null)return;if(!mapOn)await openMap();
 function eqMap(){
   if(!MP||!liveLayer||!eqOK())return;
   EQ.rows.forEach(r=>{if(r.lat==null)return;const dng=eqDng(r);
-    const html=`<div class="eqtag${dng?' dng':''}">${dng?'⚠ ':'🏗 '}${esc(EQN[r.eq]||'중장비')}${r.boom?' '+r.boom+'m':''}</div>`;
+    const html=`<div class="eqtag dng">${dng?'⚠ ':'● '}${esc(EQN[r.eq]||'중장비')}${r.boom?' '+r.boom+'m':''}</div>`;
     const pop=`<b>${dng?'⚠ 붐 접근 · ':'🏗 작업 예정 · '}${esc(EQN[r.eq]||'중장비')}</b><br>${esc(r.line_name||'')} ${esc(r.span||'')}<br>전선까지 수평 ${Math.round(r.dist_h||0)}m${r.work?' · '+esc(r.work):''}<br><a href="${eqWay(r)}" target="_blank" rel="noopener">🧭 카카오맵 길찾기</a>${r.phone?` · <a href="tel:${esc(r.phone)}">📞 기사</a>`:''}`;
-    MP.dot(liveLayer,[r.lat,r.lng],{r:10,w:3,fill:dng?'#d7261e':'#ffcc00'});
+    MP.dot(liveLayer,[r.lat,r.lng],{r:dng?14:10,w:3,fill:'#e11d1d'});   // v21.100: 빨간 점
     MP.label(liveLayer,[r.lat,r.lng],html,{pop});});
 }
 // 3D 화면 (노란 기둥 + 이름표, 위험이면 빨강)
@@ -4799,16 +4799,17 @@ function eqScene(){
   EQ.rows.forEach(r=>{if(r.lat==null)return;const q=G.fromLL(r.lat,r.lng);if(!q)return;
     if(G.terr&&(Math.abs(q[0])>G.terr.W/2||Math.abs(q[1])>G.terr.D/2))return;
     let y=0;try{y=terrH(q[0],q[1]);}catch(e){try{y=G.elev(q[0],q[1]);}catch(_){}}
-    const col=eqDng(r)?0xd7261e:0xffcc00,M=new T.MeshBasicMaterial({color:col});
-    const pil=new T.Mesh(new T.CylinderGeometry(h*.025,h*.025,h,10),M);pil.position.set(q[0],y+h/2,q[1]);grp.add(pil);
-    const box=new T.Mesh(new T.BoxGeometry(h*.12,h*.06,h*.06),M.clone());box.position.set(q[0],y+h*.03,q[1]);grp.add(box);
-    const ring=new T.Mesh(new T.RingGeometry(h*.12,h*.18,40),new T.MeshBasicMaterial({color:col,side:T.DoubleSide,transparent:true,opacity:.9,depthTest:false}));
-    ring.rotation.x=-Math.PI/2;ring.position.set(q[0],y+2,q[1]);ring.renderOrder=997;grp.add(ring);
+    // v21.100: 기사가 보낸 위치 = 빨간 점 (위험이면 더 크게)
+    const dng=eqDng(r),M=new T.MeshBasicMaterial({color:0xe11d1d,depthTest:false}),rad=h*(dng?.11:.075);
+    const dot=new T.Mesh(new T.SphereGeometry(rad,20,14),M);dot.position.set(q[0],y+rad,q[1]);dot.renderOrder=998;grp.add(dot);
+    const ring=new T.Mesh(new T.RingGeometry(rad*1.4,rad*1.9,40),new T.MeshBasicMaterial({color:0xe11d1d,side:T.DoubleSide,transparent:true,opacity:.55,depthTest:false}));
+    ring.rotation.x=-Math.PI/2;ring.position.set(q[0],y+1.5,q[1]);ring.renderOrder=997;grp.add(ring);
+    const stem=new T.Mesh(new T.CylinderGeometry(h*.006,h*.006,h*.55,6),new T.MeshBasicMaterial({color:0xe11d1d}));stem.position.set(q[0],y+h*.3,q[1]);grp.add(stem);
     const cv=document.createElement('canvas');cv.width=640;cv.height=150;const c=cv.getContext('2d');
-    c.fillStyle=eqDng(r)?'#d7261e':'#ffcc00';c.fillRect(0,0,640,150);c.strokeStyle='#16181b';c.lineWidth=10;c.strokeRect(5,5,630,140);
-    c.fillStyle=eqDng(r)?'#fff':'#16181b';c.font='bold 58px sans-serif';c.textAlign='center';c.textBaseline='middle';
-    c.fillText((eqDng(r)?'⚠ ':'🏗 ')+(EQN[r.eq]||'중장비')+' · 수평 '+Math.round(r.dist_h||0)+'m',320,78);
-    const sp=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(cv),depthTest:false}));sp.scale.set(h*.9,h*.21,1);sp.position.set(q[0],y+h*1.18,q[1]);sp.renderOrder=999;grp.add(sp);});
+    c.fillStyle='#e11d1d';c.fillRect(0,0,640,150);c.strokeStyle='#fff';c.lineWidth=10;c.strokeRect(5,5,630,140);
+    c.fillStyle='#fff';c.font='bold 58px sans-serif';c.textAlign='center';c.textBaseline='middle';
+    c.fillText((dng?'⚠ ':'● ')+(EQN[r.eq]||'중장비')+' · 수평 '+Math.round(r.dist_h||0)+'m',320,78);
+    const sp=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(cv),depthTest:false}));sp.scale.set(h*.8,h*.19,1);sp.position.set(q[0],y+h*.68,q[1]);sp.renderOrder=999;grp.add(sp);});
   world.add(grp);world.userData.eqGrp=grp;try{kick();}catch(e){}
 }
 setInterval(()=>{if(world&&world!==EQ.sw)try{eqScene();}catch(e){}},1500);
