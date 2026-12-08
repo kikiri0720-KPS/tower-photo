@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#16181b">
 <title>송전선 접근경보 (중장비 기사용)</title>
 <style>
-/* 외물접촉 v21.99 — 크레인·펌프카 기사용. 선로 전체 좌표는 받지 않고, 서버가 300m 안 경간 하나만 줌 */
+/* 외물접촉 v21.99 — 크레인·펌프카 기사용. 선로 전체 좌표는 받지 않고, 서버가 근처 경간 하나만 줌 */
 :root{--bg:#f6f6f3;--card:#fff;--ink:#16181b;--mut:#5b6168;--line:#d9dcdf;--yel:#ffcc00;--red:#d7261e;--grn:#1f8a4c;--blk:#16181b}
 @media(prefers-color-scheme:dark){:root{--bg:#121416;--card:#1c1f22;--ink:#eef0f2;--mut:#9aa3ab;--line:#2c3136}}
 *{box-sizing:border-box;min-width:0}
@@ -52,7 +52,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
 <div class="hz"></div>
 <div class="wrap">
   <div class="card">
-    <div class="fig" id="fig"><div class="nod" id="nod">송전선로 300m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span></div>
+    <div class="fig" id="fig"><div class="nod" id="nod">송전선로 100m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span></div>
     <div class="kv">
       <div><small>미리 본 붐~전선</small><b id="kMin">—</b></div>
       <div><small>법정 이격</small><b id="kLeg">—</b></div>
@@ -116,6 +116,7 @@ const legal=kv=>{const vg=kv/Math.sqrt(3);return (300+(vg>50?Math.ceil((vg-50)/1
 
 // ---------- 상태 ----------
 const ST={pos:null,acc:null,test:false,span:null,spanAt:0,spanPos:null,anchor:null,since:0,stage:'idle',snooze:0,quiet:JSON.parse(ls.get('oemul-quiet')||'[]'),planned:ls.get('oemul-planned')==='1',snd:false,ac:null,lastDanger:0,res:null,dangerSent:false};
+const NEAR_M=100;   // 이 거리(m) 안에 들어와야 '송전선로 근처'로 봄
 const mmss=s=>Math.floor(s/60)+'분 '+String(Math.floor(s%60)).padStart(2,'0')+'초';
 const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(x)));};
 function toast(t){const e=$('ts');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,4500);}
@@ -127,7 +128,7 @@ async function fetchSpan(force){
   if(!force&&now-ST.spanAt<(ST.span?60e3:30e3)&&moved<40)return;
   ST.spanAt=now;ST.spanPos=ST.pos.slice();
   try{const {data,error}=await sb.rpc('oemul_span',{p_lat:ST.pos[0],p_lng:ST.pos[1]});if(error)throw error;
-    ST.span=data&&data.near?data:null;ST.err='';}
+    ST.span=data&&data.near&&+data.dist<=NEAR_M?data:null;   /* 100m 안에서만 */ST.err='';}
   catch(e){ST.err=/oemul_span|PGRST202|42883/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요 (관리자: supabase_oemul.sql 실행)':'인터넷 연결이 약해요';}
   build();paint();
 }
@@ -232,7 +233,7 @@ function load(){['bl','be','sw'].forEach(k=>{$(k).value=S[k];$(k+'o').textConten
 function paint(){
   const top=$('top'),r=ST.res;
   if(!ST.pos){top.className='top';$('st').textContent=ST.geoErr||'위치 찾는 중…';$('sub').textContent='위치 권한을 허용해 주세요';return;}
-  if(!M){top.className='top';$('st').textContent='근처에 송전선로 없음';$('sub').textContent=ST.err||('이 화면을 켜 두면 300m 안에 들어올 때 알려 드려요'+(ST.acc?` · 위치 오차 ±${Math.round(ST.acc)}m`:''));
+  if(!M){top.className='top';$('st').textContent='근처에 송전선로 없음';$('sub').textContent=ST.err||('이 화면을 켜 두면 100m 안에 들어올 때 알려 드려요'+(ST.acc?` · 위치 오차 ±${Math.round(ST.acc)}m`:''));
     ['kMin','kLeg','kH'].forEach(k=>$(k).textContent='—');$('reach').textContent='';return;}
   const sp=ST.span;
   $('kMin').textContent=r.b.d.toFixed(1)+'m';$('kLeg').textContent=M.leg.toFixed(1)+'m';$('kH').textContent=Math.round(r.h)+'m';
@@ -274,7 +275,7 @@ function showAlert(sec){
   $('a3').onclick=()=>{ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
 }
 function planForm(){
-  if(!M){toast('송전선로 300m 안에서만 알릴 수 있어요');return;}
+  if(!M){toast('송전선로 100m 안에서만 알릴 수 있어요');return;}
   sheet(`<h3>작업 예정 알리기</h3>
   <label for="pw">작업 내용</label><select id="pw"><option>자재 인양</option><option>콘크리트 타설</option><option>고소작업</option><option>수목·간판 작업</option><option>기타</option></select>
   <label for="pt">작업 시간</label><select id="pt"><option>1시간 이내</option><option>반나절</option><option>하루</option><option>여러 날</option></select>
@@ -294,7 +295,7 @@ async function report(status,work,dur){
   if(!sb){toast('서버에 연결할 수 없어요');return false;}
   try{const {data,error}=await sb.rpc('oemul_report',{p_token:TOKEN,p_eq:S.eq,p_boom:+S.bm||null,p_lat:ST.pos?ST.pos[0]:null,p_lng:ST.pos?ST.pos[1]:null,p_acc:ST.acc,p_work:work||'',p_dur:dur||'',p_phone:S.ph||'',p_status:status,p_clear:ST.res?Math.round(ST.res.b.d*10)/10:null});
     if(error)throw error;if(status==='planned'){ST.rep={id:data&&data.id||'',at:new Date().toISOString(),work:work||'',dur:dur||''};ls.set('oemul-rep',JSON.stringify(ST.rep));}return true;}
-  catch(e){toast('보내지 못했어요: '+(/300m/.test(e.message||'')?'송전선로 300m 안이 아니에요':/oemul_report|PGRST202/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요':'인터넷 연결을 확인해 주세요'));return false;}
+  catch(e){toast('보내지 못했어요: '+(/m 안이 아니에요/.test(e.message||'')?'송전선로 100m 안이 아니에요':/oemul_report|PGRST202/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요':'인터넷 연결을 확인해 주세요'));return false;}
 }
 async function pollMine(){
   if(ST.demo){if(ST.planned)$('ackN').textContent='(예시) 관할 근무자 확인을 기다리는 중…';return;}

@@ -3,7 +3,7 @@
 -- 먼저 supabase_auth.sql(회원·승인)이 실행돼 있어야 해요. 선로·사진 데이터는 건드리지 않아요.
 --
 -- · 크레인·펌프카 기사 앱(crane.html)은 로그인 없이 씀. 선로 표를 직접 읽지 못하고,
---   서버 함수 oemul_span 이 "지금 위치에서 300m 안의 경간 하나(철탑 2기)"만 돌려줌 → 선로 전체 좌표는 폰에 안 감
+--   서버 함수 oemul_span 이 "지금 위치에서 100m 안의 경간 하나(철탑 2기)"만 돌려줌 → 선로 전체 좌표는 폰에 안 감
 -- · 기사가 [작업 예정]을 누르면 oemul_report 가 tower3d_equip 표에 한 줄 남김 (기기마다 한 줄, 마지막 상태)
 -- · 보기·확인은 승인된 회원(직원)만 → 3D 기별관리 앱에 알림 띠·3D 표시·길찾기
 
@@ -80,14 +80,14 @@ begin
 end $$;
 revoke all on function public.oemul_nearest(double precision, double precision) from public, anon, authenticated;
 
--- 기사 앱용: 300m 안일 때만 그 경간 하나를 돌려줌 (밖이면 near=false 만)
+-- 기사 앱용: 100m 안일 때만 그 경간 하나를 돌려줌 (밖이면 near=false 만)
 create or replace function public.oemul_span(p_lat double precision, p_lng double precision)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare j jsonb;
 begin
   if p_lat is null or p_lng is null or abs(p_lat) > 90 or abs(p_lng) > 180 then return jsonb_build_object('near', false); end if;
   j := public.oemul_nearest(p_lat, p_lng);
-  if coalesce((j->>'near')::boolean, true) = false or (j->>'dist')::float8 > 300 then
+  if coalesce((j->>'near')::boolean, true) = false or (j->>'dist')::float8 > 100 then
     return jsonb_build_object('near', false);
   end if;
   return j || jsonb_build_object('near', true);
@@ -109,7 +109,7 @@ begin
     return jsonb_build_object('ok', true, 'id', rid);
   end if;
   j := public.oemul_span(p_lat, p_lng);
-  if not coalesce((j->>'near')::boolean, false) then raise exception '송전선로 300m 안이 아니에요'; end if;
+  if not coalesce((j->>'near')::boolean, false) then raise exception '송전선로 100m 안이 아니에요'; end if;
   insert into public.tower3d_equip as e (token_hash, eq, boom, lat, lng, acc, line_id, line_name, span, dist_h, clear_min, work, dur, phone, status, updated_at)
   values (h, left(coalesce(p_eq,'crane'),20), p_boom, p_lat, p_lng, p_acc, j->>'line_id', j->>'line_name',
           'No.' || (j->'a'->>'label') || '→No.' || (j->'b'->>'label'), (j->>'dist')::real, p_clear,

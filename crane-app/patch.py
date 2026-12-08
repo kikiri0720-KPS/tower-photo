@@ -36,3 +36,18 @@ public class MainActivity extends BridgeActivity {
 """)
     print('MainActivity no-cache:', f)
 print('patched; versionCode', build)
+# 앱 아이콘: 노란 바탕 크레인 (crane-app/res → 안드로이드 res)
+import shutil
+for d in glob.glob('res/mipmap-*'):
+    dst = os.path.join('android/app/src/main/res', os.path.basename(d))
+    os.makedirs(dst, exist_ok=True)
+    for f in glob.glob(d + '/*.png'):
+        shutil.copy(f, dst)
+for f in glob.glob('android/app/src/main/res/**/ic_launcher*.webp', recursive=True):
+    os.remove(f)   # 기본 아이콘(webp)이 있으면 지워서 새 PNG가 쓰이게
+bg = 'android/app/src/main/res/values/ic_launcher_background.xml'
+if os.path.exists(bg):
+    t = open(bg, encoding='utf-8').read()
+    t = re.sub(r'#[0-9A-Fa-f]{6,8}', '#FFCC00', t)
+    open(bg, 'w', encoding='utf-8').write(t)
+print('icon: crane')
