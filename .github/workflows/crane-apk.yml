@@ -1,0 +1,70 @@
+name: 송전선 접근경보(기사용) APK 빌드
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'crane-app/**'
+      - '.github/workflows/crane-apk.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 안드로이드 프로젝트 만들기
+        working-directory: crane-app
+        env:
+          BUILD_NO: ${{ github.run_number }}
+        run: |
+          npm install
+          npx cap add android
+          python3 patch.py
+          npx cap sync android
+
+      - name: 서명 키 넣기 (매번 같은 키여야 덮어 설치돼요)
+        run: |
+          mkdir -p ~/.android
+          cp android-app/tower3d.keystore ~/.android/debug.keystore
+
+      - name: 빌드
+        working-directory: crane-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: 파일 이름 정리
+        run: |
+          mkdir -p out
+          cp crane-app/android/app/build/outputs/apk/debug/app-debug.apk out/oemul-1.0.${{ github.run_number }}.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oemul-apk
+          path: out/*.apk
+
+      - name: 릴리스에 올리기 (휴대폰에서 바로 받기)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: oemul-${{ github.run_number }}
+          name: 송전선 접근경보(기사용) 1.0.${{ github.run_number }}
+          make_latest: false
+          files: out/*.apk
+          body: |
+            크레인·펌프카 기사용 송전선 접근경보 앱이에요. 휴대폰에서 아래 apk 파일을 눌러 받아 설치하세요.
+            처음 켤 때 위치 권한을 '항상 허용'으로 주면, 화면이 꺼져 있어도 송전선로 근처에 정차했을 때 알림이 와요.

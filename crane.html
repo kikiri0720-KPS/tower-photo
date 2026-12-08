@@ -102,6 +102,10 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
 const SUPABASE_URL="https://cyctshvdqhgdglkdehba.supabase.co", SUPABASE_KEY="sb_publishable_AyUXHnUPDy26XSHCINLZJg_h9EKL6Dx";
 const sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}}):null;
 const $=id=>document.getElementById(id);
+// 안드로이드 앱(APK)일 때: 화면이 꺼져도 위치를 받고(백그라운드 위치), 알림은 휴대폰 알림으로
+const CP=(()=>{try{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()?C.Plugins:null;}catch(e){return null;}})();
+const BGEO=CP&&CP.BackgroundGeolocation, NOTI=CP&&CP.LocalNotifications;
+function notify(title,body){if(!NOTI)return;try{NOTI.schedule({notifications:[{id:Math.floor(Math.random()*2e9),title,body}]}).catch(()=>{});}catch(e){}}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let TOKEN=ls.get('oemul-token');if(!TOKEN){TOKEN=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36)+Math.random().toString(36).slice(2));ls.set('oemul-token',TOKEN);}
 const S=Object.assign({eq:'crane',bm:40,ph:'',bl:25,be:50,sw:0},JSON.parse(ls.get('oemul-me')||'{}'));S.rp=0;   // 와이어는 따로 안 봄 (붐만)
@@ -264,6 +268,7 @@ function showAlert(sec){
   <p><b>여기서 작업하실 예정이면 [작업 예정]을 눌러 주세요.</b> 관할 전력지사 근무자에게 알려 안전하게 작업하도록 도와드리고, 그 뒤로는 이 알림을 다시 띄우지 않아요.</p>
   <div class="btns"><button class="go" id="a1">작업 예정</button><button id="a2">작업 아님</button><button id="a3">5분 뒤 다시</button></div>`);
   try{navigator.vibrate&&navigator.vibrate([300,100,300]);}catch(e){}
+  notify(`⚠ 근처에 ${sp.kv}kV 송전선로가 있어요`,`전선까지 약 ${Math.round(ST.res.h)}m · 작업하실 예정이면 앱을 열어 [작업 예정]을 눌러 주세요`);
   $('a1').onclick=planForm;
   $('a2').onclick=()=>{ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
   $('a3').onclick=()=>{ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
@@ -355,7 +360,14 @@ function showCert(){
   sheet(`<h3>📄 근접작업 안전확인서</h3><img src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
   <div class="btns" style="margin-top:10px"><button class="go" id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
   <p class="note">카톡으로 보내려면 이미지로 저장한 뒤 사진으로 보내세요. 인쇄·PDF에서 'PDF로 저장'을 고르면 파일로 남아요.</p>`);
-  $('cs').onclick=()=>{c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='근접작업_안전확인서_'+dt().replace(/[.: ]/g,'')+'.png';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);},'image/png');};
+  if(CP){$('cp').hidden=true;$('cs').textContent='저장·보내기';}
+  $('cs').onclick=async()=>{const fn='근접작업_안전확인서_'+dt().replace(/[.: ]/g,'')+'.png';
+    if(CP&&CP.Filesystem){const FS=CP.Filesystem,b64=url.split(',')[1];let saved='';
+      try{await FS.writeFile({path:'Download/근접작업안전확인서/'+fn,data:b64,directory:'EXTERNAL_STORAGE',recursive:true});saved='내 파일 › 다운로드 › 근접작업안전확인서';}catch(e){}
+      if(!saved)try{await FS.writeFile({path:'근접작업안전확인서/'+fn,data:b64,directory:'DOCUMENTS',recursive:true});saved='내 파일 › Documents › 근접작업안전확인서';}catch(e){}
+      try{const w=await FS.writeFile({path:fn,data:b64,directory:'CACHE'});if(CP.Share)await CP.Share.share({title:fn,files:[w.uri],dialogTitle:'안전확인서 보내기'});}catch(e){}
+      toast(saved?'저장했어요 · '+saved:'확인서를 만들었어요');return;}
+    c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='근접작업_안전확인서_'+dt().replace(/[.: ]/g,'')+'.png';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);},'image/png');};
   $('cp').onclick=()=>{try{window.print();}catch(e){toast('이 화면에서는 인쇄가 안 돼요 · 이미지로 저장해 주세요');}};
   $('cx').onclick=()=>{$('sh').hidden=true;};
 }
@@ -363,8 +375,16 @@ $('bCert').onclick=showCert;
 $('bDone').onclick=async()=>{if(await report('done')){ST.planned=false;ls.set('oemul-planned','');ST.anchor=null;$('ackN').textContent='작업 끝을 알렸어요. 수고하셨습니다.';paint();}};
 
 // ---------- 위치 ----------
-function onPos(la,ln,acc){if(ST.demo&&acc!==5)return;ST.pos=[la,ln];ST.acc=acc;fetchSpan();if(M){M=model();}refresh();}
+function onPos(la,ln,acc){if(ST.demo&&acc!==5)return;ST.pos=[la,ln];ST.acc=acc;fetchSpan();if(M){M=model();}refresh();try{dwell();}catch(e){}}
 function startGeo(){
+  if(BGEO){
+    try{NOTI&&NOTI.requestPermissions().catch(()=>{});}catch(e){}
+    BGEO.addWatcher({backgroundTitle:'송전선 접근경보',backgroundMessage:'송전선로 근처에 정차하면 알려 드려요',requestPermissions:true,stale:false,distanceFilter:10},(loc,err)=>{
+      if(err){ST.geoErr=err.code==='NOT_AUTHORIZED'?'위치 권한이 꺼져 있어요 (설정 › 위치 › 항상 허용)':'위치를 찾지 못했어요';paint();
+        if(err.code==='NOT_AUTHORIZED')try{BGEO.openSettings();}catch(e){}return;}
+      if(loc&&!ST.test)onPos(loc.latitude,loc.longitude,loc.accuracy);
+    }).catch(()=>{});
+    return;}
   if(!navigator.geolocation){ST.geoErr='이 기기는 위치를 못 받아요';paint();return;}
   navigator.geolocation.watchPosition(p=>{if(!ST.test)onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy);},
     e=>{ST.geoErr=e.code===1?'위치 권한이 꺼져 있어요':'위치를 찾지 못했어요';paint();},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
