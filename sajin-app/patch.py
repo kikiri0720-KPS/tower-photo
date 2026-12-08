@@ -1,4 +1,4 @@
-# CI에서 cap add android 직후 실행: 권한 추가, 버전 번호 지정 (사진대지 앱)
+# CI에서 cap add android 직후 실행: 권한 추가, 버전 번호 지정 (작업사진대장 앱)
 import os, re
 build = os.environ.get('BUILD_NO', '1')
 man = 'android/app/src/main/AndroidManifest.xml'

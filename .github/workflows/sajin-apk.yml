@@ -1,4 +1,4 @@
-name: 사진대지 APK 빌드
+name: 작업사진대장 APK 빌드
 
 on:
   push:
@@ -62,10 +62,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: sajindae-${{ github.run_number }}
-          name: 사진대지 앱 1.0.${{ github.run_number }}
+          name: 작업사진대장 앱 1.0.${{ github.run_number }}
           make_latest: false
           files: out/*.apk
           body: |
-            휴대폰에서 아래 apk 파일을 눌러 받아 설치하세요. (사진대지 앱)
-            선로명·작업내용을 체크하고 사진을 넣으면 회사 사진대지 양식(A4 6장)으로 한글 파일을 만들어요.
-            만든 파일은 내 파일 › Documents › 사진대지 폴더에 저장되고, 카톡 등으로 바로 보낼 수 있어요.
+            휴대폰에서 아래 apk 파일을 눌러 받아 설치하세요. (작업사진대장 앱)
+            선로명·작업내용을 체크하고 사진을 넣으면 회사 작업사진대장 양식(A4 6장)으로 한글 파일을 만들어요.
+            만든 파일은 내 파일 › Documents › 작업사진대장 폴더에 저장되고, 카톡 등으로 바로 보낼 수 있어요.

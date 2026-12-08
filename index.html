@@ -426,7 +426,7 @@ body.split .ledger{left:auto;width:var(--pw);border-left:2px solid var(--accent)
       <button class="btn" id="faultBtn" type="button" title="계전기 고장점 표정 거리로 고장 지점 표시">⚡ 고장점</button>
       <button class="btn" id="bulkBtn" type="button" title="파일 이름(철탑 번호+항목)으로 선로 전체 사진을 한번에">📷 사진 넣기</button>
       <button class="btn" id="xlsBtn" type="button" title="전체 선로 기별을 엑셀로">📊 엑셀</button>
-      <button class="btn" id="sjBtn" type="button" title="선로명·작업내역·사진으로 사진대지(한글 양식) 만들기">📄 사진대지</button>
+      <button class="btn" id="sjBtn" type="button" title="선로명·작업내역·사진으로 작업사진대장(한글 양식) 만들기">📄 작업사진대장</button>
       <button class="btn" id="tWire" type="button" aria-pressed="true">전선</button>
       <button class="btn" id="tTag" type="button" aria-pressed="true">번호</button>
       <button class="btn" id="gpsBtn" type="button">🥾 순시</button>
@@ -4910,7 +4910,7 @@ async function pushInit(){
 }
 setTimeout(pushInit,5000);setInterval(pushInit,60000);
 
-// v21.82: 사진대지 만들기 (report.html) — 지금 보는 선로 이름을 넘겨줌
+// v21.82: 작업사진대장 만들기 (report.html) — 지금 보는 선로 이름을 넘겨줌
 gid('sjBtn').addEventListener('click',()=>{let q='';try{const l=cur();if(l&&!ALL)q='?line='+encodeURIComponent((l.kv?l.kv+'kV ':'')+stripTL(l.name)+'T/L');}catch(e){}location.href='report.html'+q;});
 
 /* ---------- v21.43: 선로 기별 엑셀로 철탑 정보 고치기 ----------

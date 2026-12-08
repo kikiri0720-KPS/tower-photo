@@ -1,6 +1,6 @@
 {
   "appId": "com.kps.sajindae",
-  "appName": "사진대지",
+  "appName": "작업사진대장",
   "webDir": "www",
   "server": {
     "url": "https://kikiri0720-kps.github.io/tower-photo/report.html?app=sajin",
