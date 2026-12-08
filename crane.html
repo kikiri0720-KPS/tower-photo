@@ -52,7 +52,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
 <div class="hz"></div>
 <div class="wrap">
   <div class="card">
-    <div class="fig" id="fig"><div class="nod" id="nod">송전선로 100m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span></div>
+    <div class="fig" id="fig"><div class="nod" id="nod">송전선로 100m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span><button id="b3c" hidden style="position:absolute;right:8px;top:8px;min-height:40px;font-size:14px;background:rgba(255,255,255,.92)">🎯 내 장비로</button></div>
     <div class="kv">
       <div><small>미리 본 붐~전선</small><b id="kMin">—</b></div>
       <div><small>법정 이격</small><b id="kLeg">—</b></div>
@@ -180,14 +180,14 @@ let R3=null;
 function build(){
   M=model();evaluate();
   const fig=$('fig');
-  if(!M){$('nod').hidden=false;$('hint').hidden=true;if(R3){R3.ren.domElement.remove();R3=null;}return;}
-  $('nod').hidden=true;$('hint').hidden=false;
+  if(!M){$('nod').hidden=false;$('hint').hidden=true;$('b3c').hidden=true;if(R3){R3.ren.domElement.remove();R3=null;}return;}
+  $('nod').hidden=true;$('hint').hidden=false;$('b3c').hidden=false;
   if(typeof THREE==='undefined'){$('nod').hidden=false;$('nod').textContent='3D를 불러오지 못했어요 (인터넷 확인)';return;}
   if(!R3){const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(2,devicePixelRatio||1));fig.appendChild(ren.domElement);
     const scene=new THREE.Scene();scene.background=new THREE.Color(0xcfe0ee);const cam=new THREE.PerspectiveCamera(50,1,1,5000);
     const ctl=new THREE.OrbitControls(cam,ren.domElement);ctl.maxPolarAngle=Math.PI*0.49;
     scene.add(new THREE.HemisphereLight(0xffffff,0x667755,1.0));const dl=new THREE.DirectionalLight(0xffffff,.6);dl.position.set(200,400,100);scene.add(dl);
-    R3={ren,scene,cam,ctl,grp:null,first:true};
+    R3={ren,scene,cam,ctl,grp:null,first:true,userMoved:false,frameKey:''};ctl.addEventListener('start',()=>{if(R3)R3.userMoved=true;});
     const loop=()=>{if(!R3)return;const w=fig.clientWidth,h=fig.clientHeight;if(ren.domElement.width!==Math.round(w*ren.getPixelRatio())){ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}ctl.update();ren.render(scene,cam);requestAnimationFrame(loop);};loop();}
   draw3();
 }
@@ -220,11 +220,17 @@ function draw3(){
   if(ST.res){const r=ST.res,col=r.lv==='d'?0xd7261e:r.lv==='c'?0xd99a00:0x1f8a4c;
     const dl=new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(r.b.c1),V(r.b.c2)]),new THREE.LineDashedMaterial({color:col,dashSize:1.5,gapSize:1}));dl.computeLineDistances();dl.renderOrder=8;G.add(dl);
     const lb=label(r.b.d.toFixed(1)+' m',r.lv==='d'?'#d7261e':r.lv==='c'?'#b8860b':'#1f8a4c');lb.position.copy(V(r.b.c1).lerp(V(r.b.c2),.5));lb.position.y+=3;lb.scale.set(16,4.2,1);G.add(lb);}
-  if(R3.first){R3.first=false;
-    const u=Math.max(0,Math.min(1,(M.me[0]*M.B[0]+M.me[1]*M.B[1])/(M.L*M.L))),cp=[u*M.B[0],u*M.B[1]];
-    let vx=M.me[0]-cp[0],vy=M.me[1]-cp[1],vl=Math.hypot(vx,vy);if(vl<5){vx=M.n[0];vy=M.n[1];vl=1;}
-    R3.ctl.target.copy(V([(M.me[0]+cp[0])/2,(M.me[1]+cp[1])/2,15]));
-    R3.cam.position.copy(V([M.me[0]+vx/vl*70,M.me[1]+vy/vl*70,45]));}
+  // 처음 열 때·다른 경간으로 바뀔 때·장비 위치가 25m 넘게 바뀔 때 다시 맞춤 (손으로 돌린 뒤에는 그대로 둠)
+  const key=ST.span.a.label+'|'+ST.span.b.label+'|'+Math.round(M.me[0]/25)+'|'+Math.round(M.me[1]/25);
+  if(R3.first||(!R3.userMoved&&key!==R3.frameKey))frame3(key);
+}
+function frame3(key){
+  if(!R3||!M)return;R3.first=false;R3.frameKey=key||R3.frameKey;
+  const u=Math.max(0,Math.min(1,(M.me[0]*M.B[0]+M.me[1]*M.B[1])/(M.L*M.L))),cp=[u*M.B[0],u*M.B[1]];
+  let vx=M.me[0]-cp[0],vy=M.me[1]-cp[1],vl=Math.hypot(vx,vy);const near=vl;if(vl<5){vx=M.n[0];vy=M.n[1];vl=1;}
+  const D=Math.max(45,Math.min(130,near*0.8+40));   // 전선과 장비가 한 화면에 들어오는 거리
+  R3.ctl.target.copy(V([(M.me[0]+cp[0])/2,(M.me[1]+cp[1])/2,14]));
+  R3.cam.position.copy(V([M.me[0]+vx/vl*D,M.me[1]+vy/vl*D,26+near*0.25]));R3.ctl.update();
 }
 
 // ---------- 화면 ----------
@@ -346,11 +352,34 @@ function certCanvas(){
   x.fillStyle='#16181b';x.font=F(900,34);x.fillText(CERT.checkTitle,80,y);y+=50;x.font=F(400,28);
   (CERT.checklist||[]).slice(0,5).map(fill)
     .forEach(t=>{x.fillText('□  '+t,100,y);y+=48;});
-  y+=30;x.font=F(700,30);x.fillText(CERT.sign+' :',80,y);x.fillRect(220,y+8,420,3);x.fillText('(서명)',660,y);
+  y+=40;x.font=F(700,30);x.fillText(CERT.sign+' :',80,y);x.fillRect(220,y+8,420,3);x.fillText('(서명)',660,y);
+  if(ST.signImg&&ST.signImg.complete&&ST.signImg.naturalWidth){const im=ST.signImg,bw=400,bh=62,k=Math.min(bw/im.naturalWidth,bh/im.naturalHeight),w=im.naturalWidth*k,hh=im.naturalHeight*k;x.drawImage(im,230+(bw-w)/2,y+4-hh,w,hh);}
   x.font=F(400,22);x.fillStyle='#5b6168';
   (CERT.footer||[]).slice(0,2).map(fill)
     .forEach((t,i)=>x.fillText(t,80,H-110+i*34));
   return c;
+}
+// ---------- 서명 ----------
+ST.signURL=ls.get('oemul-sign');if(ST.signURL){ST.signImg=new Image();ST.signImg.src=ST.signURL;}
+function signPad(){
+  sheet(`<h3>✍ 작업자 서명</h3><p class="note" style="margin:0 0 6px">아래 칸에 손가락으로 서명하세요.</p>
+  <canvas id="sp" style="width:100%;height:200px;background:#fff;border:2px dashed #999;border-radius:10px;touch-action:none;display:block"></canvas>
+  <div class="btns" style="margin-top:10px"><button id="spc">지우기</button><button class="go" id="spo">서명 넣기</button><button id="spx">취소</button></div>`);
+  const cv=$('sp'),r=cv.getBoundingClientRect(),pr=Math.max(2,devicePixelRatio||1);cv.width=Math.round(r.width*pr);cv.height=Math.round(200*pr);
+  const x=cv.getContext('2d');x.scale(pr,pr);x.lineWidth=3.2;x.lineCap='round';x.lineJoin='round';x.strokeStyle='#111';
+  let drawing=false,any=false,last=null;const pt=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top];};
+  cv.onpointerdown=e=>{drawing=true;last=pt(e);try{cv.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();};
+  cv.onpointermove=e=>{if(!drawing)return;const p=pt(e);x.beginPath();x.moveTo(last[0],last[1]);x.lineTo(p[0],p[1]);x.stroke();last=p;any=true;e.preventDefault();};
+  cv.onpointerup=cv.onpointercancel=()=>{drawing=false;};
+  $('spc').onclick=()=>{x.clearRect(0,0,cv.width,cv.height);any=false;};
+  $('spx').onclick=showCert;
+  $('spo').onclick=()=>{if(!any){toast('서명을 그려 주세요');return;}
+    // 그린 부분만 잘라 투명 배경으로 저장
+    const d=x.getImageData(0,0,cv.width,cv.height).data;let x0=cv.width,y0=cv.height,x1=0,y1=0;
+    for(let yy=0;yy<cv.height;yy+=2)for(let xx=0;xx<cv.width;xx+=2){if(d[(yy*cv.width+xx)*4+3]>0){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy;}}
+    const m=8,w=Math.max(1,x1-x0+2*m),hh=Math.max(1,y1-y0+2*m),o=document.createElement('canvas');o.width=w;o.height=hh;
+    o.getContext('2d').drawImage(cv,Math.max(0,x0-m),Math.max(0,y0-m),w,hh,0,0,w,hh);
+    ST.signURL=o.toDataURL('image/png');ls.set('oemul-sign',ST.signURL);ST.signImg=new Image();ST.signImg.onload=showCert;ST.signImg.src=ST.signURL;};
 }
 function showCert(){
   if(!M){toast('송전선로 근처에서만 만들 수 있어요');return;}
@@ -359,9 +388,10 @@ function showCert(){
     const st=document.createElement('style');st.textContent='#prt{display:none}@media print{body>*{display:none!important}#prt{display:block!important}#prt img{width:100%}@page{size:A4;margin:0}}';document.head.appendChild(st);}
   pr.innerHTML=`<img src="${url}" alt="근접작업 안전확인서">`;
   sheet(`<h3>📄 근접작업 안전확인서</h3><img src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
-  <div class="btns" style="margin-top:10px"><button class="go" id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
+  <div class="btns" style="margin-top:10px"><button id="sg">✍ ${ST.signImg?'서명 다시 하기':'서명하기'}</button><button class="go" id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
   <p class="note">카톡으로 보내려면 이미지로 저장한 뒤 사진으로 보내세요. 인쇄·PDF에서 'PDF로 저장'을 고르면 파일로 남아요.</p>`);
   if(CP){$('cp').hidden=true;$('cs').textContent='저장·보내기';}
+  $('sg').onclick=signPad;
   $('cs').onclick=async()=>{const fn='근접작업_안전확인서_'+dt().replace(/[.: ]/g,'')+'.png';
     if(CP&&CP.Filesystem){const FS=CP.Filesystem,b64=url.split(',')[1];let saved='';
       try{await FS.writeFile({path:'Download/근접작업안전확인서/'+fn,data:b64,directory:'EXTERNAL_STORAGE',recursive:true});saved='내 파일 › 다운로드 › 근접작업안전확인서';}catch(e){}
@@ -373,6 +403,7 @@ function showCert(){
   $('cx').onclick=()=>{$('sh').hidden=true;};
 }
 $('bCert').onclick=showCert;
+$('b3c').onclick=()=>{if(R3){R3.userMoved=false;frame3();}};
 $('bDone').onclick=async()=>{if(await report('done')){ST.planned=false;ls.set('oemul-planned','');ST.anchor=null;$('ackN').textContent='작업 끝을 알렸어요. 수고하셨습니다.';paint();}};
 
 // ---------- 위치 ----------
