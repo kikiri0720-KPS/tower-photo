@@ -19,3 +19,10 @@ t = re.sub(r'versionCode \d+', 'versionCode %s' % build, t, 1)
 t = re.sub(r'versionName "[^"]*"', 'versionName "1.0.%s"' % build, t, 1)
 open(g, 'w', encoding='utf-8').write(t)
 print('patched; versionCode', build)
+# v21.103: 푸시 알림 — android-app/google-services.json 이 있으면 안드로이드 프로젝트에 넣음
+import shutil
+if os.path.exists('google-services.json'):
+    shutil.copy('google-services.json', 'android/app/google-services.json')
+    print('google-services.json: 넣음 (푸시 알림 켜짐)')
+else:
+    print('google-services.json 없음 → 푸시 알림 없이 빌드')

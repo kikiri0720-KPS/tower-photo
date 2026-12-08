@@ -583,7 +583,7 @@ async function openMe(){
     ${ME.admin?'<div id="memList" style="margin-top:12px"><p class="note">회원 목록 불러오는 중…</p></div>':''}
     <div class="row2" style="margin-top:12px"><button class="ghost" type="button" id="aOut">로그아웃</button><button class="primary" type="button" id="aClose">닫기</button></div>`);
   m.querySelector('#aClose').onclick=()=>m.remove();
-  m.querySelector('#aOut').onclick=async()=>{try{await sb.auth.signOut();}catch(e){}ME=null;authBtnPaint();m.remove();say('로그아웃했어요 · 보기만 가능해요');build();if(!card.hidden)renderCard();};
+  m.querySelector('#aOut').onclick=async()=>{try{await sb.auth.signOut();}catch(e){}ME=null;PUSH.on=false;setTimeout(()=>{try{pushInit();}catch(e){}},0);authBtnPaint();m.remove();say('로그아웃했어요 · 보기만 가능해요');build();if(!card.hidden)renderCard();};
   if(ME.admin)drawMembers(m);
 }
 async function drawMembers(m){
@@ -4883,6 +4883,32 @@ setInterval(()=>{if(world&&world!==EQ.sw)try{eqScene();}catch(e){}},1500);
 setInterval(()=>{if(!eqOK())return;eqSub();if(document.visibilityState==='visible'||GP)eqLoad();},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')eqLoad(true);});
 setTimeout(()=>{if(eqOK()){eqSub();eqLoad(true);}},4000);
+/* v21.103: 앱이 꺼져 있어도 오는 푸시 알림 (Firebase · supabase_push.sql · Edge Function oemul-push)
+   · 철탑3D 앱(APK)에서 승인된 회원으로 로그인하면 이 폰을 알림 받을 폰으로 서버에 등록
+   · 기사가 [작업 예정]을 보내면 서버가 등록된 폰 전부에 알림 → 누르면 앱이 열리고 중장비 목록이 뜸
+   · 로그아웃하면 이 폰은 알림 끊음 */
+const PUSH={busy:false,on:false};
+const pushPlug=()=>window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PushNotifications;
+async function pushInit(){
+  const P=pushPlug();if(!P||!sb||PUSH.busy)return;
+  if(!eqOK()){const t=lsGet('tower3d-push');
+    if(t&&ME===null){PUSH.busy=true;try{await sb.rpc('tower3d_push_drop',{p_token:t});lsSet('tower3d-push','');}catch(e){}PUSH.on=false;PUSH.busy=false;}
+    return;}
+  if(PUSH.on)return;PUSH.busy=true;
+  try{
+    let st=await P.checkPermissions();if(st.receive==='prompt'||st.receive==='prompt-with-rationale')st=await P.requestPermissions();
+    if(st.receive!=='granted'){PUSH.on=true;return;}
+    try{await P.createChannel({id:'oemul',name:'중장비 접근 알림',description:'외물접촉 — 송전선로 근처 중장비 작업',importance:5,visibility:1,vibration:true,lights:true,lightColor:'#FFCC00'});}catch(e){}
+    if(!PUSH.ls){PUSH.ls=true;
+      P.addListener('registration',async t=>{try{const {error}=await sb.rpc('tower3d_push_save',{p_token:t.value,p_name:liveName()});if(error)throw error;lsSet('tower3d-push',t.value);}catch(e){console.warn('push save',e);PUSH.on=false;}});
+      P.addListener('registrationError',e=>{console.warn('push reg',e);PUSH.on=false;});
+      P.addListener('pushNotificationReceived',()=>{try{eqLoad(true);}catch(e){}});
+      P.addListener('pushNotificationActionPerformed',()=>{setTimeout(()=>{try{EQ.open=true;eqLoad(true);}catch(e){}},800);});}
+    await P.register();PUSH.on=true;
+  }catch(e){console.warn('push',e);}
+  finally{PUSH.busy=false;}
+}
+setTimeout(pushInit,5000);setInterval(pushInit,60000);
 
 // v21.82: 사진대지 만들기 (report.html) — 지금 보는 선로 이름을 넘겨줌
 gid('sjBtn').addEventListener('click',()=>{let q='';try{const l=cur();if(l&&!ALL)q='?line='+encodeURIComponent((l.kv?l.kv+'kV ':'')+stripTL(l.name)+'T/L');}catch(e){}location.href='report.html'+q;});
