@@ -83,7 +83,10 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
     <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div>
     <div id="testBox" hidden>
-      <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 위도·경도를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
+      <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 주소(또는 위도·경도)를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
+      <div class="row"><label for="tad">주소</label><input id="tad" placeholder="예: 양산시 동면 가산리 123" style="grid-column:2/4" autocomplete="off"></div>
+      <button id="bTad" class="go" style="width:100%;margin-bottom:8px">📍 이 주소로 시험</button>
+      <p class="note" id="tadMsg" style="margin-top:0"></p>
       <div class="row"><label for="tla">위도</label><input id="tla" inputmode="decimal" placeholder="35.1234567" style="grid-column:2/4"></div>
       <div class="row"><label for="tln">경도</label><input id="tln" inputmode="decimal" placeholder="128.9876543" style="grid-column:2/4"></div>
       <button id="bTgo" style="width:100%">이 위치로 시험</button>
@@ -447,6 +450,42 @@ $('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save
 $('bTest').onclick=()=>{$('testBox').hidden=!$('testBox').hidden;};
 $('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln').value);if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)){toast('위도·경도를 숫자로 넣어 주세요');return;}
   ST.demo=false;ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true);toast('시험 모드: 정차 시간이 10배 빠르게 갑니다');};
+/* v21.104: 시험 모드 — 주소를 넣으면 카카오 주소 검색으로 위도·경도를 찾아 그 자리로 */
+const KAKAO_KEY='7bfdf9bc30d33be06aa76517a8a30f34';let kakaoP=null;
+function loadKakao(){
+  if(window.kakao&&kakao.maps&&kakao.maps.services)return Promise.resolve();
+  if(kakaoP)return kakaoP;
+  kakaoP=new Promise((res,rej)=>{const to=setTimeout(()=>rej(new Error('카카오가 응답하지 않아요')),10000);
+    const sc=document.createElement('script');sc.src='https://dapi.kakao.com/v2/maps/sdk.js?appkey='+KAKAO_KEY+'&libraries=services&autoload=false';
+    sc.onload=()=>{try{kakao.maps.load(()=>{clearTimeout(to);res();});}catch(e){clearTimeout(to);rej(e);}};
+    sc.onerror=()=>{clearTimeout(to);rej(new Error('카카오 주소 검색을 불러오지 못했어요'));};
+    document.head.appendChild(sc);}).catch(e=>{kakaoP=null;throw e;});
+  return kakaoP;
+}
+async function findAddr(q){
+  const m=/^\s*(-?\d{1,3}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$/.exec(q);   // "35.12, 129.03" 처럼 좌표를 붙여넣어도 됨
+  if(m)return{la:+m[1],ln:+m[2],name:q.trim()};
+  await loadKakao();
+  const gc=new kakao.maps.services.Geocoder(),ps=new kakao.maps.services.Places();
+  const a=await new Promise(r=>gc.addressSearch(q,(d,st)=>r(st===kakao.maps.services.Status.OK&&d[0]?d[0]:null)));
+  if(a)return{la:+a.y,ln:+a.x,name:a.address_name||(a.road_address&&a.road_address.address_name)||q};
+  const p=await new Promise(r=>ps.keywordSearch(q,(d,st)=>r(st===kakao.maps.services.Status.OK&&d[0]?d[0]:null)));
+  if(p)return{la:+p.y,ln:+p.x,name:(p.place_name||'')+' · '+(p.address_name||'')};
+  return null;
+}
+$('bTad').onclick=async()=>{
+  const q=$('tad').value.trim(),msg=$('tadMsg');if(!q){toast('주소를 넣어 주세요');return;}
+  msg.textContent='주소 찾는 중…';
+  try{const r=await findAddr(q);
+    if(!r){msg.textContent='주소를 찾지 못했어요 · 읍·면·리와 번지까지 넣거나 산 번지는 "산 12"처럼 적어 보세요';return;}
+    $('tla').value=r.la.toFixed(7);$('tln').value=r.ln.toFixed(7);
+    msg.textContent='찾은 곳: '+r.name+' ('+r.la.toFixed(5)+', '+r.ln.toFixed(5)+')';
+    try{localStorage.setItem('oemul-test-addr',q);}catch(e){}
+    $('bTgo').onclick();
+  }catch(e){msg.textContent=(e&&e.message)||'주소 검색이 안 돼요 · 위도·경도를 직접 넣어 주세요';}
+};
+$('tad').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('bTad').onclick();}});
+try{const v=localStorage.getItem('oemul-test-addr');if(v)$('tad').value=v;}catch(e){}
 function demo(){ST.demo=true;ST.test=true;ST.planned=false;ST.anchor=null;
   ST.span={near:true,kv:154,line_name:'154kV 예시 T/L',a:{label:'21',lat:35.2,lng:128.95,h:null},b:{label:'22',lat:35.2006,lng:128.9535,h:null},dist:24};
   if(R3)R3.first=true;onPos(35.20052,128.95168,5);build();paint();toast('예시 경간: 실제 선로가 아니에요 · 정차 시간 10배 빠르게');}
