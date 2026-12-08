@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>송전선 접근경보 앱 받기</title>
+<style>
+body{margin:0;font:17px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif;background:#ffcc00;color:#16181b}
+.w{max-width:520px;margin:0 auto;padding:28px 18px 40px}
+.hz{height:10px;background:repeating-linear-gradient(-45deg,#ffcc00 0 14px,#16181b 14px 28px)}
+img.ic{width:96px;height:96px;border-radius:22px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+h1{font-size:30px;line-height:1.2;margin:14px 0 6px;font-weight:900}
+.btn{display:block;text-align:center;background:#16181b;color:#ffcc00;text-decoration:none;font-weight:900;font-size:21px;border-radius:14px;padding:18px;margin:20px 0}
+.card{background:#fff;border-radius:14px;padding:16px;margin-top:14px}
+ol{padding-left:20px;margin:6px 0}li{margin:6px 0}
+#qr{display:flex;justify-content:center;margin-top:8px}
+small{color:#555}
+</style></head><body>
+<div class="hz"></div>
+<div class="w">
+<img class="ic" src="crane-app/res/mipmap-xxxhdpi/ic_launcher.png" alt="">
+<h1>송전선 접근경보</h1>
+<div>크레인·펌프카·고소작업차 기사님용 앱이에요. 송전선로 근처에 장비를 세우면 알려 드리고, 붐을 펴기 전에 안전하게 펼 수 있는 길이와 근접작업 안전확인서를 바로 만들어 드려요.</div>
+<a class="btn" href="https://github.com/kikiri0720-KPS/tower-photo/releases/download/oemul-latest/oemul.apk">📥 앱 받기 (안드로이드)</a>
+<div class="card"><b>설치 방법</b>
+<ol>
+<li>위 <b>앱 받기</b>를 누르고, 다 받아지면 알림이나 다운로드 폴더에서 <b>oemul.apk</b>를 누르세요.</li>
+<li>"출처를 알 수 없는 앱" 안내가 나오면 <b>설정 → 이 출처 허용</b>을 켜고 돌아와 <b>설치</b>를 누르세요.</li>
+<li>앱을 켜고 <b>장비·붐 길이·연락처</b>를 한 번 적어 주세요.</li>
+<li>위치 권한은 <b>항상 허용</b>, 알림은 <b>허용</b>으로 해 주세요. 화면이 꺼져 있어도 알려 드려요.</li>
+</ol>
+<small>아이폰은 아직 앱이 없어요. 아이폰에서는 <a href="crane.html">이 주소</a>를 인터넷 창으로 열어 쓰세요(화면을 켜 두어야 해요).</small>
+</div>
+<div class="card" style="text-align:center"><b>다른 기사님 폰으로 찍어서 받기</b><div id="qr"></div></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>try{new QRCode(document.getElementById('qr'),{text:location.href.split('#')[0],width:200,height:200});}catch(e){}</script>
+</body></html>

@@ -68,3 +68,17 @@ jobs:
           body: |
             크레인·펌프카 기사용 송전선 접근경보 앱이에요. 휴대폰에서 아래 apk 파일을 눌러 받아 설치하세요.
             처음 켤 때 위치 권한을 '항상 허용'으로 주면, 화면이 꺼져 있어도 송전선로 근처에 정차했을 때 알림이 와요.
+
+      - name: 늘 같은 주소로 받게 (oemul-latest/oemul.apk)
+        run: cp out/*.apk out-latest.apk && mkdir -p latest && mv out-latest.apk latest/oemul.apk
+
+      - name: 최신판 릴리스 갱신
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: oemul-latest
+          name: 송전선 접근경보(기사용) 최신판
+          make_latest: false
+          overwrite_files: true
+          files: latest/oemul.apk
+          body: |
+            늘 최신판이 올라오는 자리예요. 아래 oemul.apk를 눌러 받아 설치하세요.
