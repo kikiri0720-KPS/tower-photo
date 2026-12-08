@@ -51,3 +51,16 @@ if os.path.exists(bg):
     t = re.sub(r'#[0-9A-Fa-f]{6,8}', '#FFCC00', t)
     open(bg, 'w', encoding='utf-8').write(t)
 print('icon: crane')
+# 적응형 아이콘(안드로이드 8 이상)도 노란 바탕 + 크레인 PNG를 쓰게 직접 지정
+os.makedirs('android/app/src/main/res/mipmap-anydpi-v26', exist_ok=True)
+xml = '''<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/oemul_icon_bg"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+</adaptive-icon>
+'''
+for n in ['ic_launcher.xml', 'ic_launcher_round.xml']:
+    open('android/app/src/main/res/mipmap-anydpi-v26/' + n, 'w', encoding='utf-8').write(xml)
+open('android/app/src/main/res/values/oemul_colors.xml', 'w', encoding='utf-8').write(
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="oemul_icon_bg">#FFCC00</color></resources>\n')
+print('adaptive icon: crane on yellow')
