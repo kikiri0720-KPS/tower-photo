@@ -79,6 +79,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
   <div class="card"><h2>내 장비</h2>
     <div class="row"><label for="eq">장비</label><select id="eq" style="grid-column:2/4"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select></div>
     <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
+    <div class="row"><label for="nm">내 이름</label><input id="nm" autocomplete="name" placeholder="홍길동" style="grid-column:2/4"></div>
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
     <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div>
     <div id="testBox" hidden>
@@ -235,7 +236,7 @@ function frame3(key){
 
 // ---------- 화면 ----------
 const fmt={bl:v=>v+'m',be:v=>v+'°',sw:v=>['북','북동','동','남동','남','남서','서','북서'][Math.round(v/45)%8]};
-function load(){['bl','be','sw'].forEach(k=>{$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k]);});$('bl').max=S.bm;$('eq').value=S.eq;$('bm').value=S.bm;$('ph').value=S.ph;}
+function load(){['bl','be','sw'].forEach(k=>{$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k]);});$('bl').max=S.bm;$('eq').value=S.eq;$('bm').value=S.bm;$('ph').value=S.ph;$('nm').value=S.nm||'';}
 function paint(){
   const top=$('top'),r=ST.res;
   if(!ST.pos){top.className='top';$('st').textContent=ST.geoErr||'위치 찾는 중…';$('sub').textContent='위치 권한을 허용해 주세요';return;}
@@ -352,19 +353,22 @@ function certCanvas(){
   x.fillStyle='#16181b';x.font=F(900,34);x.fillText(CERT.checkTitle,80,y);y+=50;x.font=F(400,28);
   (CERT.checklist||[]).slice(0,5).map(fill)
     .forEach(t=>{x.fillText('□  '+t,100,y);y+=48;});
-  y+=40;x.font=F(700,30);x.fillText(CERT.sign+' :',80,y);x.fillRect(220,y+8,420,3);x.fillText('(서명)',660,y);
-  if(ST.signImg&&ST.signImg.complete&&ST.signImg.naturalWidth){const im=ST.signImg,bw=400,bh=62,k=Math.min(bw/im.naturalWidth,bh/im.naturalHeight),w=im.naturalWidth*k,hh=im.naturalHeight*k;x.drawImage(im,230+(bw-w)/2,y+4-hh,w,hh);}
+  y+=40;x.font=F(700,30);x.fillText(CERT.sign+' :',80,y);
+  x.fillText(S.nm||'',220,y);x.fillRect(220,y+8,260,3);x.fillRect(520,y+8,300,3);x.fillText('(서명)',840,y);
+  if(ST.signImg&&ST.signImg.complete&&ST.signImg.naturalWidth){const im=ST.signImg,bw=290,bh=62,k=Math.min(bw/im.naturalWidth,bh/im.naturalHeight),w=im.naturalWidth*k,hh=im.naturalHeight*k;x.drawImage(im,525+(bw-w)/2,y+4-hh,w,hh);}
   x.font=F(400,22);x.fillStyle='#5b6168';
   (CERT.footer||[]).slice(0,2).map(fill)
     .forEach((t,i)=>x.fillText(t,80,H-110+i*34));
   return c;
 }
 // ---------- 서명 ----------
+const escH=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 ST.signURL=ls.get('oemul-sign');if(ST.signURL){ST.signImg=new Image();ST.signImg.src=ST.signURL;}
 function signPad(){
-  sheet(`<h3>✍ 작업자 서명</h3><p class="note" style="margin:0 0 6px">아래 칸에 손가락으로 서명하세요.</p>
+  sheet(`<h3>✍ 작업자 이름·서명</h3><label for="spn">작업자 이름</label><input id="spn" autocomplete="name" placeholder="홍길동" value="${escH(S.nm||'')}" style="margin-bottom:8px">
+  <p class="note" style="margin:0 0 6px">아래 흰 칸에 손가락으로 서명하세요.</p>
   <canvas id="sp" style="width:100%;height:200px;background:#fff;border:2px dashed #999;border-radius:10px;touch-action:none;display:block"></canvas>
-  <div class="btns" style="margin-top:10px"><button id="spc">지우기</button><button class="go" id="spo">서명 넣기</button><button id="spx">취소</button></div>`);
+  <div class="btns" style="margin-top:10px"><button id="spc">지우기</button><button class="go" id="spo">이름·서명 넣기</button><button id="spx">취소</button></div>`);
   const cv=$('sp'),r=cv.getBoundingClientRect(),pr=Math.max(2,devicePixelRatio||1);cv.width=Math.round(r.width*pr);cv.height=Math.round(200*pr);
   const x=cv.getContext('2d');x.scale(pr,pr);x.lineWidth=3.2;x.lineCap='round';x.lineJoin='round';x.strokeStyle='#111';
   let drawing=false,any=false,last=null;
@@ -382,7 +386,9 @@ function signPad(){
   const done=()=>{sh.style.overflow=ov;};
   $('spc').onclick=()=>{x.clearRect(0,0,cv.width,cv.height);any=false;};
   $('spx').onclick=()=>{done();showCert();};
-  $('spo').onclick=()=>{if(!any){toast('서명을 그려 주세요');return;}done();
+  $('spo').onclick=()=>{S.nm=$('spn').value.trim().slice(0,20);save();try{$('nm').value=S.nm;}catch(_){}
+    if(!S.nm){toast('작업자 이름을 적어 주세요');return;}
+    if(!any){if(ST.signImg){done();showCert();return;}toast('서명을 그려 주세요');return;}done();
     // 그린 부분만 잘라 투명 배경으로 저장
     const d=x.getImageData(0,0,cv.width,cv.height).data;let x0=cv.width,y0=cv.height,x1=0,y1=0;
     for(let yy=0;yy<cv.height;yy+=2)for(let xx=0;xx<cv.width;xx+=2){if(d[(yy*cv.width+xx)*4+3]>0){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy;}}
@@ -397,7 +403,7 @@ function showCert(){
     const st=document.createElement('style');st.textContent='#prt{display:none}@media print{body>*{display:none!important}#prt{display:block!important}#prt img{width:100%}@page{size:A4;margin:0}}';document.head.appendChild(st);}
   pr.innerHTML=`<img src="${url}" alt="근접작업 안전확인서">`;
   sheet(`<h3>📄 근접작업 안전확인서</h3>${ST.signImg?'':'<p class="note" style="margin:0 0 6px">서명은 아래 <b>✍ 서명하기</b>를 눌러 따로 열리는 칸에 하세요.</p>'}<img id="cimg" src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
-  <div class="btns" style="margin-top:10px"><button class="go" id="sg">✍ ${ST.signImg?'서명 다시 하기':'서명하기'}</button><button id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
+  <div class="btns" style="margin-top:10px"><button class="go" id="sg">✍ ${ST.signImg&&S.nm?'이름·서명 고치기':'이름·서명 넣기'}</button><button id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
   <p class="note">카톡으로 보내려면 이미지로 저장한 뒤 사진으로 보내세요. 인쇄·PDF에서 'PDF로 저장'을 고르면 파일로 남아요.</p>`);
   if(CP){$('cp').hidden=true;$('cs').textContent='저장·보내기';}
   $('sg').onclick=signPad;$('cimg').onclick=signPad;
@@ -436,6 +442,7 @@ startGeo();
 ['bl','be','sw'].forEach(k=>$(k).addEventListener('input',()=>{S[k]=+$(k).value;$(k+'o').textContent=fmt[k](S[k]);save();refresh();}));
 $('eq').onchange=()=>{S.eq=$('eq').value;save();};
 $('bm').onchange=()=>{const v=parseFloat($('bm').value);if(v>=3&&v<=80){S.bm=v;$('bl').max=v;if(S.bl>v){S.bl=v;$('bl').value=v;$('blo').textContent=v+'m';}save();refresh();}};
+$('nm').onchange=()=>{S.nm=$('nm').value.trim().slice(0,20);save();};
 $('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save();};
 $('bTest').onclick=()=>{$('testBox').hidden=!$('testBox').hidden;};
 $('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln').value);if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)){toast('위도·경도를 숫자로 넣어 주세요');return;}
@@ -448,10 +455,11 @@ function firstRun(){if(ls.get('oemul-setup'))return;
   sheet(`<h3>처음 한 번만 적어 주세요</h3><p>다음부터는 자동으로 들어가요. 작업 예정을 알릴 때 관할 근무자가 이 번호로 연락드려요.</p>
   <label for="f1">장비</label><select id="f1"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select>
   <label for="f2">붐 최대 길이 (m)</label><input id="f2" type="number" inputmode="decimal" min="3" max="80" value="${S.bm}">
+  <label for="f0">내 이름</label><input id="f0" autocomplete="name" placeholder="홍길동" value="${escH(S.nm||'')}">
   <label for="f3">내 연락처</label><input id="f3" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" value="${S.ph||''}">
   <div class="btns" style="margin-top:12px"><button class="go" id="f4">저장</button></div>`);
   $('f1').value=S.eq;
-  $('f4').onclick=()=>{S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');load();$('sh').hidden=true;refresh();};}
+  $('f4').onclick=()=>{S.nm=$('f0').value.trim().slice(0,20);S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');load();$('sh').hidden=true;refresh();};}
 load();paint();pollMine();firstRun();
 if(location.hash==='#demo'||!/github\.io$/.test(location.hostname))demo();
 }
