@@ -367,13 +367,22 @@ function signPad(){
   <div class="btns" style="margin-top:10px"><button id="spc">지우기</button><button class="go" id="spo">서명 넣기</button><button id="spx">취소</button></div>`);
   const cv=$('sp'),r=cv.getBoundingClientRect(),pr=Math.max(2,devicePixelRatio||1);cv.width=Math.round(r.width*pr);cv.height=Math.round(200*pr);
   const x=cv.getContext('2d');x.scale(pr,pr);x.lineWidth=3.2;x.lineCap='round';x.lineJoin='round';x.strokeStyle='#111';
-  let drawing=false,any=false,last=null;const pt=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top];};
-  cv.onpointerdown=e=>{drawing=true;last=pt(e);try{cv.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();};
-  cv.onpointermove=e=>{if(!drawing)return;const p=pt(e);x.beginPath();x.moveTo(last[0],last[1]);x.lineTo(p[0],p[1]);x.stroke();last=p;any=true;e.preventDefault();};
-  cv.onpointerup=cv.onpointercancel=()=>{drawing=false;};
+  let drawing=false,any=false,last=null;
+  const sh=$('sh'),ov=sh.style.overflow;sh.style.overflow='hidden';   // 서명하는 동안 창이 같이 밀리지 않게
+  const pt=(cx,cy)=>{const b=cv.getBoundingClientRect();return[cx-b.left,cy-b.top];};
+  const begin=p=>{drawing=true;last=p;x.beginPath();x.arc(p[0],p[1],1.6,0,7);x.fillStyle='#111';x.fill();any=true;};
+  const move=p=>{if(!drawing)return;x.beginPath();x.moveTo(last[0],last[1]);x.lineTo(p[0],p[1]);x.stroke();last=p;any=true;};
+  // 휴대폰(터치)과 마우스 둘 다 받음 · 터치는 화면 스크롤을 막고 그림만 그림
+  cv.addEventListener('touchstart',e=>{e.preventDefault();const t=e.touches[0];begin(pt(t.clientX,t.clientY));},{passive:false});
+  cv.addEventListener('touchmove',e=>{e.preventDefault();const t=e.touches[0];move(pt(t.clientX,t.clientY));},{passive:false});
+  cv.addEventListener('touchend',e=>{e.preventDefault();drawing=false;},{passive:false});
+  cv.addEventListener('mousedown',e=>{begin(pt(e.clientX,e.clientY));});
+  cv.addEventListener('mousemove',e=>{move(pt(e.clientX,e.clientY));});
+  window.addEventListener('mouseup',()=>{drawing=false;});
+  const done=()=>{sh.style.overflow=ov;};
   $('spc').onclick=()=>{x.clearRect(0,0,cv.width,cv.height);any=false;};
-  $('spx').onclick=showCert;
-  $('spo').onclick=()=>{if(!any){toast('서명을 그려 주세요');return;}
+  $('spx').onclick=()=>{done();showCert();};
+  $('spo').onclick=()=>{if(!any){toast('서명을 그려 주세요');return;}done();
     // 그린 부분만 잘라 투명 배경으로 저장
     const d=x.getImageData(0,0,cv.width,cv.height).data;let x0=cv.width,y0=cv.height,x1=0,y1=0;
     for(let yy=0;yy<cv.height;yy+=2)for(let xx=0;xx<cv.width;xx+=2){if(d[(yy*cv.width+xx)*4+3]>0){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy;}}
@@ -387,11 +396,11 @@ function showCert(){
   let pr=$('prt');if(!pr){pr=document.createElement('div');pr.id='prt';document.body.appendChild(pr);
     const st=document.createElement('style');st.textContent='#prt{display:none}@media print{body>*{display:none!important}#prt{display:block!important}#prt img{width:100%}@page{size:A4;margin:0}}';document.head.appendChild(st);}
   pr.innerHTML=`<img src="${url}" alt="근접작업 안전확인서">`;
-  sheet(`<h3>📄 근접작업 안전확인서</h3><img src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
-  <div class="btns" style="margin-top:10px"><button id="sg">✍ ${ST.signImg?'서명 다시 하기':'서명하기'}</button><button class="go" id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
+  sheet(`<h3>📄 근접작업 안전확인서</h3>${ST.signImg?'':'<p class="note" style="margin:0 0 6px">서명은 아래 <b>✍ 서명하기</b>를 눌러 따로 열리는 칸에 하세요.</p>'}<img id="cimg" src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
+  <div class="btns" style="margin-top:10px"><button class="go" id="sg">✍ ${ST.signImg?'서명 다시 하기':'서명하기'}</button><button id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
   <p class="note">카톡으로 보내려면 이미지로 저장한 뒤 사진으로 보내세요. 인쇄·PDF에서 'PDF로 저장'을 고르면 파일로 남아요.</p>`);
   if(CP){$('cp').hidden=true;$('cs').textContent='저장·보내기';}
-  $('sg').onclick=signPad;
+  $('sg').onclick=signPad;$('cimg').onclick=signPad;
   $('cs').onclick=async()=>{const fn='근접작업_안전확인서_'+dt().replace(/[.: ]/g,'')+'.png';
     if(CP&&CP.Filesystem){const FS=CP.Filesystem,b64=url.split(',')[1];let saved='';
       try{await FS.writeFile({path:'Download/근접작업안전확인서/'+fn,data:b64,directory:'EXTERNAL_STORAGE',recursive:true});saved='내 파일 › 다운로드 › 근접작업안전확인서';}catch(e){}
