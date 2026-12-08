@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1069095406479",
+    "project_id": "kps218-54acf",
+    "storage_bucket": "kps218-54acf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1069095406479:android:598f932adcc4d780b899fa",
+        "android_client_info": {
+          "package_name": "com.kps.tower3d"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCUQyAs3bsUNzL2xu19z7lZiaEmk0Hr3WQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
