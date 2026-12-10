@@ -85,7 +85,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
     <div class="row"><label>내 서명</label><div id="sgPrev" style="grid-column:2/4;display:flex;align-items:center;gap:8px;min-height:56px;border:1.5px dashed var(--line);border-radius:10px;padding:4px 8px;background:#fff;color:#5b6168;font-size:13px">아직 없음</div></div>
     <button id="bSign" style="width:100%;margin-top:4px">✍ 서명 등록 (한 번만 하면 확인서에 자동으로 들어가요)</button>
-    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.107</p>
+    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.108</p>
     <div id="testBox" hidden style="margin-top:8px">
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 주소(또는 위도·경도)를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
       <div class="row"><label for="tad">주소</label><input id="tad" placeholder="예: 양산시 동면 가산리 123" style="grid-column:2/4" autocomplete="off"></div>
@@ -363,18 +363,13 @@ function certCanvas(){
   x.fillStyle='#16181b';x.font=F(900,34);x.fillText(CERT.checkTitle,80,y);y+=50;x.font=F(400,28);
   (CERT.checklist||[]).slice(0,5).map(fill)
     .forEach(t=>{x.fillText('□  '+t,100,y);y+=44;});
-  // 서명란: [작업자 | 이름 | 서명] 칸 — 등록한 서명이 서명 칸 안에 맞춰 들어감
-  y+=10;{const L=80,bw=W-160,h=100,c1=200,c2=420,top=y;
-    x.strokeStyle='#16181b';x.lineWidth=2;x.strokeRect(L,top,bw,h);
-    x.fillStyle='#f4f5f6';x.fillRect(L+1,top+1,c1-2,h-2);x.fillRect(L+c1+c2+1,top+1,150-2,h-2);
-    x.beginPath();x.moveTo(L+c1,top);x.lineTo(L+c1,top+h);x.moveTo(L+c1+c2,top);x.lineTo(L+c1+c2,top+h);x.moveTo(L+c1+c2+150,top);x.lineTo(L+c1+c2+150,top+h);x.stroke();
-    x.fillStyle='#16181b';x.font=F(700,30);x.textAlign='center';
-    x.fillText(CERT.sign,L+c1/2,top+h/2+10);x.fillText('서명',L+c1+c2+75,top+h/2+10);
-    x.font=F(700,34);x.fillText(S.nm||'',L+c1+c2/2,top+h/2+12);x.textAlign='left';
-    const sx=L+c1+c2+150,sw=bw-c1-c2-150;
-    if(ST.signImg&&ST.signImg.complete&&ST.signImg.naturalWidth){const im=ST.signImg,mw=sw-30,mh=h-20,k=Math.min(mw/im.naturalWidth,mh/im.naturalHeight),w=im.naturalWidth*k,hh=im.naturalHeight*k;x.drawImage(im,sx+(sw-w)/2,top+(h-hh)/2,w,hh);}
-    else{x.fillStyle='#9aa3ab';x.font=F(400,24);x.textAlign='center';x.fillText('(서명)',sx+sw/2,top+h/2+8);x.textAlign='left';}
-    y=top+h;}
+  // 서명란: "작업자 : 이름 (서명)" — 등록한 서명이 (서명) 글자 위에 겹쳐 들어감 (종이 양식처럼)
+  y+=60;{x.fillStyle='#16181b';x.font=F(700,32);x.textAlign='left';
+    const t1=CERT.sign+' :  '+(S.nm||'            ');x.fillText(t1,W-560-x.measureText(t1).width+200,y);
+    x.font=F(700,30);const sx=W-230;x.textAlign='center';x.fillStyle='#5b6168';x.fillText('(서명)',sx,y);x.textAlign='left';
+    if(ST.signImg&&ST.signImg.complete&&ST.signImg.naturalWidth){const im=ST.signImg,mw=230,mh=95,k=Math.min(mw/im.naturalWidth,mh/im.naturalHeight),w=im.naturalWidth*k,hh=im.naturalHeight*k;
+      x.drawImage(im,sx-w/2,y-12-hh/2,w,hh);}
+    y+=40;}
   x.font=F(400,22);x.fillStyle='#5b6168';
   (CERT.footer||[]).slice(0,2).map(fill)
     .forEach((t,i)=>x.fillText(t,80,H-92+i*30));
