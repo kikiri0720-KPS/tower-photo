@@ -4917,8 +4917,9 @@ function eqScene(){
     if(G.terr&&(Math.abs(q[0])>G.terr.W/2||Math.abs(q[1])>G.terr.D/2))return;
     let y=0;try{y=terrH(q[0],q[1]);}catch(e){try{y=G.elev(q[0],q[1]);}catch(_){}}
     // v21.109: 빨간 점 대신 장비 모양(크레인·펌프카·고소작업차) + 빨간 바닥 원 · 멀리서도 보이게 키움
-    const dng=eqDng(r),k=Math.max(1.5,h/38)*(dng?1.25:1),rad=6*k;
-    const eqm=eqModel(T,r.eq,{len:Math.min(40,Math.max(12,+r.boom||25)),el:45});eqm.scale.setScalar(k);eqm.position.set(q[0],y,q[1]);eqm.rotation.y=.6;grp.add(eqm);
+    // v21.110: 실제 크기(1배)로 — 키우면 붐이 전선을 넘어가 보여서 헷갈림. 붐은 실제 방향을 모르니 접은 상태로 표시. 멀리서는 빨간 원·이름표로 찾음
+    const dng=eqDng(r),rad=Math.max(8,h*.05);
+    const eqm=eqModel(T,r.eq,{len:12,el:10});eqm.position.set(q[0],y,q[1]);grp.add(eqm);
     const ring=new T.Mesh(new T.RingGeometry(rad*1.4,rad*1.9,40),new T.MeshBasicMaterial({color:0xe11d1d,side:T.DoubleSide,transparent:true,opacity:.6,depthTest:false}));
     ring.rotation.x=-Math.PI/2;ring.position.set(q[0],y+1.5,q[1]);ring.renderOrder=997;grp.add(ring);
     const cv=document.createElement('canvas');cv.width=640;cv.height=230;const c=cv.getContext('2d');
