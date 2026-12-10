@@ -83,7 +83,9 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
     <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
     <div class="row"><label for="nm">내 이름</label><input id="nm" autocomplete="name" placeholder="홍길동" style="grid-column:2/4"></div>
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
-    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.106</p>
+    <div class="row"><label>내 서명</label><div id="sgPrev" style="grid-column:2/4;display:flex;align-items:center;gap:8px;min-height:56px;border:1.5px dashed var(--line);border-radius:10px;padding:4px 8px;background:#fff;color:#5b6168;font-size:13px">아직 없음</div></div>
+    <button id="bSign" style="width:100%;margin-top:4px">✍ 서명 등록 (한 번만 하면 확인서에 자동으로 들어가요)</button>
+    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.107</p>
     <div id="testBox" hidden style="margin-top:8px">
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 주소(또는 위도·경도)를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
       <div class="row"><label for="tad">주소</label><input id="tad" placeholder="예: 양산시 동면 가산리 123" style="grid-column:2/4" autocomplete="off"></div>
@@ -115,7 +117,10 @@ function notify(title,body){if(!NOTI)return;try{NOTI.schedule({notifications:[{i
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let TOKEN=ls.get('oemul-token');if(!TOKEN){TOKEN=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36)+Math.random().toString(36).slice(2));ls.set('oemul-token',TOKEN);}
 const S=Object.assign({eq:'crane',bm:40,ph:'',bl:25,be:50,sw:0},JSON.parse(ls.get('oemul-me')||'{}'));S.rp=0;   // 와이어는 따로 안 봄 (붐만)
-const save=()=>ls.set('oemul-me',JSON.stringify(S));
+/* v21.107: 기사 정보·서명은 한 번 등록하면 계속 씀 — 화면 저장소 + 앱 안 파일 두 군데에 보관 */
+const FSP=(()=>{try{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins.Filesystem||null;}catch(e){return null;}})();
+function backup(){if(!FSP)return;try{FSP.writeFile({path:'oemul-profile.json',directory:'DATA',encoding:'utf8',data:JSON.stringify({me:ls.get('oemul-me'),sign:ls.get('oemul-sign'),setup:ls.get('oemul-setup')})}).catch(()=>{});}catch(e){}}
+const save=()=>{ls.set('oemul-me',JSON.stringify(S));backup();};
 const EQN={crane:'이동식 크레인',pump:'콘크리트 펌프카',lift:'고소작업차'};
 const GEO={154:{h:[30,37,44],o:[5,5.8,5],top:50},345:{h:[40,50,60],o:[7.5,8.5,7.5],top:68},765:{h:[55,70,85],o:[12,14,12],top:95}};
 const legal=kv=>{const vg=kv/Math.sqrt(3);return (300+(vg>50?Math.ceil((vg-50)/10)*10:0))/100;};
@@ -291,7 +296,7 @@ function planForm(){
   sheet(`<h3>작업 예정 알리기</h3>
   <label for="pw">작업 내용</label><select id="pw"><option>자재 인양</option><option>콘크리트 타설</option><option>고소작업</option><option>수목·간판 작업</option><option>기타</option></select>
   <label for="pt">작업 시간</label><select id="pt"><option>1시간 이내</option><option>반나절</option><option>하루</option><option>여러 날</option></select>
-  <label for="pp">내 연락처</label><input id="pp" name="tel" type="tel" inputmode="tel" autocomplete="tel" value="${(S.ph||'').replace(/[^0-9-]/g,'')}" placeholder="010-0000-0000">
+  ${S.ph?`<p class="note" style="margin:10px 0 0">보내는 사람 : <b>${escH(S.nm||'')}</b> · ${escH(S.ph)} <span style="opacity:.8">(바꾸려면 '내 장비'에서)</span></p><input id="pp" type="hidden" value="${escH(S.ph)}">`:`<label for="pp">내 연락처</label><input id="pp" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000">`}
   <div class="btns" style="margin-top:12px"><button class="go" id="pg">관할 근무자에게 보내기</button><button id="pc">취소</button></div>`);
   $('pc').onclick=()=>{$('sh').hidden=true;ST.stage='pre';ST.snooze=((Date.now()-ST.since)/1000*(ST.test?10:1))+300;};
   $('pg').onclick=async()=>{S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
@@ -354,26 +359,35 @@ function certCanvas(){
   dirs.forEach((d,i)=>{const a=i*45;let ok=0;if(M)for(let L=3;L<=S.bm;L+=0.5){if(nearest(boom(a,S.be,L)).d<M.leg+3)break;ok=L;}
     const cx=80+(i%4)*cw,cy=y+Math.floor(i/4)*120;x.fillStyle=ok>=S.bm?'#e7f4ec':ok<3?'#fbe4e2':'#fff6d6';x.fillRect(cx+6,cy,cw-12,108);
     x.fillStyle='#5b6168';x.font=F(700,26);x.fillText(d+' 방향',cx+24,cy+40);x.fillStyle='#16181b';x.font=F(900,38);x.fillText(ok<3?'펼 수 없음':ok>=S.bm?`${S.bm}m 전부`:`${ok}m까지`,cx+24,cy+88);});
-  y+=310;
+  y+=250;
   x.fillStyle='#16181b';x.font=F(900,34);x.fillText(CERT.checkTitle,80,y);y+=50;x.font=F(400,28);
   (CERT.checklist||[]).slice(0,5).map(fill)
-    .forEach(t=>{x.fillText('□  '+t,100,y);y+=48;});
-  y+=40;x.font=F(700,30);x.fillText(CERT.sign+' :',80,y);
-  x.fillText(S.nm||'',220,y);x.fillRect(220,y+8,260,3);x.fillRect(520,y+8,300,3);x.fillText('(서명)',840,y);
-  if(ST.signImg&&ST.signImg.complete&&ST.signImg.naturalWidth){const im=ST.signImg,bw=290,bh=62,k=Math.min(bw/im.naturalWidth,bh/im.naturalHeight),w=im.naturalWidth*k,hh=im.naturalHeight*k;x.drawImage(im,525+(bw-w)/2,y+4-hh,w,hh);}
+    .forEach(t=>{x.fillText('□  '+t,100,y);y+=44;});
+  // 서명란: [작업자 | 이름 | 서명] 칸 — 등록한 서명이 서명 칸 안에 맞춰 들어감
+  y+=10;{const L=80,bw=W-160,h=100,c1=200,c2=420,top=y;
+    x.strokeStyle='#16181b';x.lineWidth=2;x.strokeRect(L,top,bw,h);
+    x.fillStyle='#f4f5f6';x.fillRect(L+1,top+1,c1-2,h-2);x.fillRect(L+c1+c2+1,top+1,150-2,h-2);
+    x.beginPath();x.moveTo(L+c1,top);x.lineTo(L+c1,top+h);x.moveTo(L+c1+c2,top);x.lineTo(L+c1+c2,top+h);x.moveTo(L+c1+c2+150,top);x.lineTo(L+c1+c2+150,top+h);x.stroke();
+    x.fillStyle='#16181b';x.font=F(700,30);x.textAlign='center';
+    x.fillText(CERT.sign,L+c1/2,top+h/2+10);x.fillText('서명',L+c1+c2+75,top+h/2+10);
+    x.font=F(700,34);x.fillText(S.nm||'',L+c1+c2/2,top+h/2+12);x.textAlign='left';
+    const sx=L+c1+c2+150,sw=bw-c1-c2-150;
+    if(ST.signImg&&ST.signImg.complete&&ST.signImg.naturalWidth){const im=ST.signImg,mw=sw-30,mh=h-20,k=Math.min(mw/im.naturalWidth,mh/im.naturalHeight),w=im.naturalWidth*k,hh=im.naturalHeight*k;x.drawImage(im,sx+(sw-w)/2,top+(h-hh)/2,w,hh);}
+    else{x.fillStyle='#9aa3ab';x.font=F(400,24);x.textAlign='center';x.fillText('(서명)',sx+sw/2,top+h/2+8);x.textAlign='left';}
+    y=top+h;}
   x.font=F(400,22);x.fillStyle='#5b6168';
   (CERT.footer||[]).slice(0,2).map(fill)
-    .forEach((t,i)=>x.fillText(t,80,H-110+i*34));
+    .forEach((t,i)=>x.fillText(t,80,H-92+i*30));
   return c;
 }
 // ---------- 서명 ----------
 const escH=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 ST.signURL=ls.get('oemul-sign');if(ST.signURL){ST.signImg=new Image();ST.signImg.src=ST.signURL;}
-function signPad(){
-  sheet(`<h3>✍ 작업자 이름·서명</h3><label for="spn">작업자 이름</label><input id="spn" autocomplete="name" placeholder="홍길동" value="${escH(S.nm||'')}" style="margin-bottom:8px">
+function signPad(after){
+  sheet(`<h3>✍ 작업자 서명 등록</h3><p class="note" style="margin:0 0 6px">한 번 등록하면 다음부터 안전확인서 서명칸에 자동으로 들어가요.</p><label for="spn">작업자 이름</label><input id="spn" autocomplete="name" placeholder="홍길동" value="${escH(S.nm||'')}" style="margin-bottom:8px">
   <p class="note" style="margin:0 0 6px">아래 흰 칸에 손가락으로 서명하세요.</p>
   <canvas id="sp" style="width:100%;height:200px;background:#fff;border:2px dashed #999;border-radius:10px;touch-action:none;display:block"></canvas>
-  <div class="btns" style="margin-top:10px"><button id="spc">지우기</button><button class="go" id="spo">이름·서명 넣기</button><button id="spx">취소</button></div>`);
+  <div class="btns" style="margin-top:10px"><button id="spc">지우기</button><button class="go" id="spo">서명 등록</button><button id="spx">취소</button></div>`);
   const cv=$('sp'),r=cv.getBoundingClientRect(),pr=Math.max(2,devicePixelRatio||1);cv.width=Math.round(r.width*pr);cv.height=Math.round(200*pr);
   const x=cv.getContext('2d');x.scale(pr,pr);x.lineWidth=3.2;x.lineCap='round';x.lineJoin='round';x.strokeStyle='#111';
   let drawing=false,any=false,last=null;
@@ -390,28 +404,33 @@ function signPad(){
   window.addEventListener('mouseup',()=>{drawing=false;});
   const done=()=>{sh.style.overflow=ov;};
   $('spc').onclick=()=>{x.clearRect(0,0,cv.width,cv.height);any=false;};
-  $('spx').onclick=()=>{done();showCert();};
+  $('spx').onclick=()=>{done();if(after)after();else $('sh').hidden=true;};
   $('spo').onclick=()=>{S.nm=$('spn').value.trim().slice(0,20);save();try{$('nm').value=S.nm;}catch(_){}
     if(!S.nm){toast('작업자 이름을 적어 주세요');return;}
-    if(!any){if(ST.signImg){done();showCert();return;}toast('서명을 그려 주세요');return;}done();
+    if(!any){if(ST.signImg){done();signPrev();if(after)after();else $('sh').hidden=true;return;}toast('서명을 그려 주세요');return;}done();
     // 그린 부분만 잘라 투명 배경으로 저장
     const d=x.getImageData(0,0,cv.width,cv.height).data;let x0=cv.width,y0=cv.height,x1=0,y1=0;
     for(let yy=0;yy<cv.height;yy+=2)for(let xx=0;xx<cv.width;xx+=2){if(d[(yy*cv.width+xx)*4+3]>0){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy;}}
     const m=8,w=Math.max(1,x1-x0+2*m),hh=Math.max(1,y1-y0+2*m),o=document.createElement('canvas');o.width=w;o.height=hh;
     o.getContext('2d').drawImage(cv,Math.max(0,x0-m),Math.max(0,y0-m),w,hh,0,0,w,hh);
-    ST.signURL=o.toDataURL('image/png');ls.set('oemul-sign',ST.signURL);ST.signImg=new Image();ST.signImg.onload=showCert;ST.signImg.src=ST.signURL;};
+    ST.signURL=o.toDataURL('image/png');ls.set('oemul-sign',ST.signURL);backup();ST.signImg=new Image();ST.signImg.onload=()=>{signPrev();if(after)after();else{$('sh').hidden=true;toast('서명을 등록했어요 · 확인서 서명칸에 자동으로 들어가요');}};ST.signImg.src=ST.signURL;};
 }
+function signPrev(){const b=$('sgPrev');if(!b)return;
+  if(ST.signURL){b.innerHTML=`<img src="${ST.signURL}" alt="내 서명" style="max-height:48px;max-width:70%"><span>${escH(S.nm||'')}</span>`;$('bSign').textContent='✍ 서명 다시 하기';}
+  else{b.textContent='아직 없음';$('bSign').textContent='✍ 서명 등록 (한 번만 하면 확인서에 자동으로 들어가요)';}}
+$('bSign').onclick=()=>signPad();
 function showCert(){
   if(!M){toast('송전선로 근처에서만 만들 수 있어요');return;}
+  if(!ST.signImg||!S.nm){signPad(showCert);return;}   // 서명이 없을 때만 한 번 받음
   const c=certCanvas(),url=c.toDataURL('image/png');
   let pr=$('prt');if(!pr){pr=document.createElement('div');pr.id='prt';document.body.appendChild(pr);
     const st=document.createElement('style');st.textContent='#prt{display:none}@media print{body>*{display:none!important}#prt{display:block!important}#prt img{width:100%}@page{size:A4;margin:0}}';document.head.appendChild(st);}
   pr.innerHTML=`<img src="${url}" alt="근접작업 안전확인서">`;
-  sheet(`<h3>📄 근접작업 안전확인서</h3>${ST.signImg?'':'<p class="note" style="margin:0 0 6px">서명은 아래 <b>✍ 서명하기</b>를 눌러 따로 열리는 칸에 하세요.</p>'}<img id="cimg" src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
-  <div class="btns" style="margin-top:10px"><button class="go" id="sg">✍ ${ST.signImg&&S.nm?'이름·서명 고치기':'이름·서명 넣기'}</button><button id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
+  sheet(`<h3>📄 근접작업 안전확인서</h3><p class="note" style="margin:0 0 6px">등록한 서명이 서명칸에 들어갔어요.</p><img id="cimg" src="${url}" alt="근접작업 안전확인서" style="width:100%;border:1px solid var(--line);border-radius:8px">
+  <div class="btns" style="margin-top:10px"><button id="sg">✍ 서명 다시 하기</button><button id="cs">이미지로 저장</button><button id="cp">인쇄·PDF</button><button id="cx">닫기</button></div>
   <p class="note">카톡으로 보내려면 이미지로 저장한 뒤 사진으로 보내세요. 인쇄·PDF에서 'PDF로 저장'을 고르면 파일로 남아요.</p>`);
   if(CP){$('cp').hidden=true;$('cs').textContent='저장·보내기';}
-  $('sg').onclick=signPad;$('cimg').onclick=signPad;
+  $('sg').onclick=()=>signPad(showCert);
   $('cs').onclick=async()=>{const fn='근접작업_안전확인서_'+dt().replace(/[.: ]/g,'')+'.png';
     if(CP&&CP.Filesystem){const FS=CP.Filesystem,b64=url.split(',')[1];let saved='';
       try{await FS.writeFile({path:'Download/근접작업안전확인서/'+fn,data:b64,directory:'EXTERNAL_STORAGE',recursive:true});saved='내 파일 › 다운로드 › 근접작업안전확인서';}catch(e){}
@@ -518,16 +537,24 @@ function demo(){ST.demo=true;ST.test=true;ST.planned=false;ST.anchor=null;ST.sta
   if(R3)R3.first=true;onPos(35.20052,128.95168,5);build();paint();toast('예시 경간: 실제 선로가 아니에요 · 정차 시간 10배 빠르게');}
 $('bDemo').onclick=demo;
 function firstRun(){if(ls.get('oemul-setup'))return;
-  sheet(`<h3>처음 한 번만 적어 주세요</h3><p>다음부터는 자동으로 들어가요. 작업 예정을 알릴 때 관할 근무자가 이 번호로 연락드려요.</p>
+  sheet(`<h3>처음 한 번만 적어 주세요</h3><p>다음부터는 자동으로 들어가요. 작업 예정을 알릴 때 관할 근무자가 이 번호로 연락드려요. 저장하면 서명도 한 번 받아요.</p>
   <label for="f1">장비</label><select id="f1"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select>
   <label for="f2">붐 최대 길이 (m)</label><input id="f2" type="number" inputmode="decimal" min="3" max="80" value="${S.bm}">
   <label for="f0">내 이름</label><input id="f0" autocomplete="name" placeholder="홍길동" value="${escH(S.nm||'')}">
   <label for="f3">내 연락처</label><input id="f3" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" value="${S.ph||''}">
   <div class="btns" style="margin-top:12px"><button class="go" id="f4">저장</button></div>`);
   $('f1').value=S.eq;
-  $('f4').onclick=()=>{S.nm=$('f0').value.trim().slice(0,20);S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');load();$('sh').hidden=true;refresh();};}
+  $('f4').onclick=()=>{S.nm=$('f0').value.trim().slice(0,20);S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');backup();load();refresh();signPad();};}
+async function restore(){if(!FSP||ls.get('oemul-setup'))return false;
+  try{const r=await FSP.readFile({path:'oemul-profile.json',directory:'DATA',encoding:'utf8'}),j=JSON.parse(r.data||'{}');
+    if(j.me){ls.set('oemul-me',j.me);Object.assign(S,JSON.parse(j.me));}
+    if(j.sign){ls.set('oemul-sign',j.sign);ST.signURL=j.sign;ST.signImg=new Image();ST.signImg.src=j.sign;}
+    if(j.setup){ls.set('oemul-setup','1');$('sh').hidden=true;load();signPrev();return true;}}catch(e){}
+  return false;}
 /* v21.106: 위치 기능에서 오류가 나도 버튼들이 살아 있도록 위치 시작을 맨 마지막에, 오류는 화면에 표시 */
-try{load();}catch(e){}try{paint();}catch(e){}try{pollMine();}catch(e){}try{firstRun();}catch(e){}
+try{load();}catch(e){}try{signPrev();}catch(e){}try{paint();}catch(e){}try{pollMine();}catch(e){}
+restore().then(ok=>{if(!ok)try{firstRun();}catch(e){}}).catch(()=>{try{firstRun();}catch(e){}});
+if(ls.get('oemul-setup'))backup();   // 예전에 등록한 정보도 앱 안 파일에 한 번 백업
 try{startGeo();}catch(e){ST.geoErr='위치 기능 오류: '+((e&&e.message)||e);try{paint();}catch(_){}}
 if(location.hash==='#demo'||!/github\.io$/.test(location.hostname))demo();
 }
