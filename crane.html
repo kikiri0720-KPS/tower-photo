@@ -83,7 +83,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
     <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
     <div class="row"><label for="nm">내 이름</label><input id="nm" autocomplete="name" placeholder="홍길동" style="grid-column:2/4"></div>
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
-    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div>
+    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.106</p>
     <div id="testBox" hidden style="margin-top:8px">
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 주소(또는 위도·경도)를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
       <div class="row"><label for="tad">주소</label><input id="tad" placeholder="예: 양산시 동면 가산리 123" style="grid-column:2/4" autocomplete="off"></div>
@@ -245,7 +245,7 @@ function load(){['bl','be','sw'].forEach(k=>{$(k).value=S[k];$(k+'o').textConten
 function paint(){
   const top=$('top'),r=ST.res;
   if(!ST.pos){top.className='top';$('st').textContent=ST.geoErr||'위치 찾는 중…';$('sub').textContent='위치 권한을 허용해 주세요';return;}
-  if(!M){top.className='top';$('st').textContent='근처에 송전선로 없음';$('sub').textContent=ST.err||('이 화면을 켜 두면 100m 안에 들어올 때 알려 드려요'+(ST.acc?` · 위치 오차 ±${Math.round(ST.acc)}m`:''));
+  if(!M){top.className='top';$('st').textContent='근처에 송전선로 없음';$('sub').textContent=ST.err||('이 화면을 켜 두면 100m 안에 들어올 때 알려 드려요'+(ST.acc?(ST.acc>300?` · 위치 오차 ±${Math.round(ST.acc)}m (GPS가 안 잡혀요: 휴대폰 설정 › 위치 › 정확한 위치 켜기, 밖으로 나가기)`:` · 위치 오차 ±${Math.round(ST.acc)}m`):''));
     ['kMin','kLeg','kH'].forEach(k=>$(k).textContent='—');$('reach').textContent='';return;}
   const sp=ST.span;
   $('kMin').textContent=r.b.d.toFixed(1)+'m';$('kLeg').textContent=M.leg.toFixed(1)+'m';$('kH').textContent=Math.round(r.h)+'m';
@@ -431,17 +431,16 @@ function onPos(la,ln,acc){if(ST.demo&&acc!==5)return;ST.pos=[la,ln];ST.acc=acc;f
 function startGeo(){
   if(BGEO){
     try{NOTI&&NOTI.requestPermissions().catch(()=>{});}catch(e){}
-    BGEO.addWatcher({backgroundTitle:'송전선 접근경보',backgroundMessage:'송전선로 근처에 정차하면 알려 드려요',requestPermissions:true,stale:false,distanceFilter:10},(loc,err)=>{
+    try{BGEO.addWatcher({backgroundTitle:'송전선 접근경보',backgroundMessage:'송전선로 근처에 정차하면 알려 드려요',requestPermissions:true,stale:false,distanceFilter:10},(loc,err)=>{
       if(err){ST.geoErr=err.code==='NOT_AUTHORIZED'?'위치 권한이 꺼져 있어요 (설정 › 위치 › 항상 허용)':'위치를 찾지 못했어요';paint();
         if(err.code==='NOT_AUTHORIZED')try{BGEO.openSettings();}catch(e){}return;}
       if(loc){ST.real=[loc.latitude,loc.longitude,loc.accuracy];if(!ST.test)onPos(loc.latitude,loc.longitude,loc.accuracy);}
     }).catch(()=>{});
-    return;}
+    return;}catch(e){/* 백그라운드 위치 플러그인이 안 되면 아래 일반 위치로 */}}
   if(!navigator.geolocation){ST.geoErr='이 기기는 위치를 못 받아요';paint();return;}
   navigator.geolocation.watchPosition(p=>{ST.real=[p.coords.latitude,p.coords.longitude,p.coords.accuracy];if(!ST.test)onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy);},
     e=>{ST.geoErr=e.code===1?'위치 권한이 꺼져 있어요':'위치를 찾지 못했어요';paint();},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
 }
-startGeo();
 
 // ---------- 조작 ----------
 ['bl','be','sw'].forEach(k=>$(k).addEventListener('input',()=>{S[k]=+$(k).value;$(k+'o').textContent=fmt[k](S[k]);save();refresh();}));
@@ -527,7 +526,9 @@ function firstRun(){if(ls.get('oemul-setup'))return;
   <div class="btns" style="margin-top:12px"><button class="go" id="f4">저장</button></div>`);
   $('f1').value=S.eq;
   $('f4').onclick=()=>{S.nm=$('f0').value.trim().slice(0,20);S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');load();$('sh').hidden=true;refresh();};}
-load();paint();pollMine();firstRun();
+/* v21.106: 위치 기능에서 오류가 나도 버튼들이 살아 있도록 위치 시작을 맨 마지막에, 오류는 화면에 표시 */
+try{load();}catch(e){}try{paint();}catch(e){}try{pollMine();}catch(e){}try{firstRun();}catch(e){}
+try{startGeo();}catch(e){ST.geoErr='위치 기능 오류: '+((e&&e.message)||e);try{paint();}catch(_){}}
 if(location.hash==='#demo'||!/github\.io$/.test(location.hostname))demo();
 }
 </script>
