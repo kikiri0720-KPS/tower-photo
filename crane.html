@@ -44,12 +44,14 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
 .sheet p{margin:0 0 10px}
 .sheet label{display:block;font-size:14px;font-weight:700;margin:8px 0 4px}
 .toast{position:fixed;left:50%;top:110px;transform:translateX(-50%);z-index:21;background:var(--blk);color:#fff;border-radius:12px;padding:10px 14px;font-size:14px;max-width:92vw}
+#testBar[hidden]{display:none!important}
 .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;width:0;background:var(--yel)}
 </style>
 </head>
 <body>
 <div class="top" id="top"><b id="st">위치 찾는 중…</b><span id="sub">이 화면을 켜 두면 송전선로 근처에서 알려 드려요</span></div>
 <div class="hz"></div>
+<div id="testBar" hidden style="background:#6b3fa0;color:#fff;font-weight:700;font-size:14px;padding:8px 12px;display:flex;gap:8px;align-items:center;justify-content:space-between"><span id="testTx">🧪 시험 모드 켜짐 · 정차 시간 10배</span><button id="bTend" style="min-height:36px;font-size:13px;padding:0 10px">시험 끝</button></div>
 <div class="wrap">
   <div class="card">
     <div class="fig" id="fig"><div class="nod" id="nod">송전선로 100m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span><button id="b3c" hidden style="position:absolute;right:8px;top:8px;min-height:40px;font-size:14px;background:rgba(255,255,255,.92)">🎯 내 장비로</button></div>
@@ -82,7 +84,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
     <div class="row"><label for="nm">내 이름</label><input id="nm" autocomplete="name" placeholder="홍길동" style="grid-column:2/4"></div>
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
     <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div>
-    <div id="testBox" hidden>
+    <div id="testBox" hidden style="margin-top:8px">
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 주소(또는 위도·경도)를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
       <div class="row"><label for="tad">주소</label><input id="tad" placeholder="예: 양산시 동면 가산리 123" style="grid-column:2/4" autocomplete="off"></div>
       <button id="bTad" class="go" style="width:100%;margin-bottom:8px">📍 이 주소로 시험</button>
@@ -432,11 +434,11 @@ function startGeo(){
     BGEO.addWatcher({backgroundTitle:'송전선 접근경보',backgroundMessage:'송전선로 근처에 정차하면 알려 드려요',requestPermissions:true,stale:false,distanceFilter:10},(loc,err)=>{
       if(err){ST.geoErr=err.code==='NOT_AUTHORIZED'?'위치 권한이 꺼져 있어요 (설정 › 위치 › 항상 허용)':'위치를 찾지 못했어요';paint();
         if(err.code==='NOT_AUTHORIZED')try{BGEO.openSettings();}catch(e){}return;}
-      if(loc&&!ST.test)onPos(loc.latitude,loc.longitude,loc.accuracy);
+      if(loc){ST.real=[loc.latitude,loc.longitude,loc.accuracy];if(!ST.test)onPos(loc.latitude,loc.longitude,loc.accuracy);}
     }).catch(()=>{});
     return;}
   if(!navigator.geolocation){ST.geoErr='이 기기는 위치를 못 받아요';paint();return;}
-  navigator.geolocation.watchPosition(p=>{if(!ST.test)onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy);},
+  navigator.geolocation.watchPosition(p=>{ST.real=[p.coords.latitude,p.coords.longitude,p.coords.accuracy];if(!ST.test)onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy);},
     e=>{ST.geoErr=e.code===1?'위치 권한이 꺼져 있어요':'위치를 찾지 못했어요';paint();},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
 }
 startGeo();
@@ -447,9 +449,35 @@ $('eq').onchange=()=>{S.eq=$('eq').value;save();};
 $('bm').onchange=()=>{const v=parseFloat($('bm').value);if(v>=3&&v<=80){S.bm=v;$('bl').max=v;if(S.bl>v){S.bl=v;$('bl').value=v;$('blo').textContent=v+'m';}save();refresh();}};
 $('nm').onchange=()=>{S.nm=$('nm').value.trim().slice(0,20);save();};
 $('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save();};
-$('bTest').onclick=()=>{$('testBox').hidden=!$('testBox').hidden;};
-$('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln').value);if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)){toast('위도·경도를 숫자로 넣어 주세요');return;}
-  ST.demo=false;ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true);toast('시험 모드: 정차 시간이 10배 빠르게 갑니다');};
+$('bTest').onclick=()=>{const b=$('testBox');b.hidden=!b.hidden;if(!b.hidden){setTimeout(()=>{try{b.scrollIntoView({behavior:'smooth',block:'start'});$('tad').focus();}catch(e){}},50);}};
+$('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln').value);if(!(Math.abs(la)<=90&&Math.abs(ln)<=180)||!la||!ln){toast('위도·경도를 숫자로 넣어 주세요');return;}
+  startTest(la,ln);};
+/* v21.105: 시험 모드가 켜졌는지 보이게 — 보라색 띠, 시험 위치에 선로가 없으면 이유를 알려 줌, [시험 끝]으로 실제 GPS 복귀 */
+function startTest(la,ln){
+  ST.demo=false;ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;ST.stage='idle';ST.snooze=0;ST.err='';
+  ST.planned=false;ls.set('oemul-planned','');            // 예전에 [작업 예정]을 눌러 둔 게 남아 있으면 시험 알림이 안 떴음
+  ST.quiet=ST.quiet.filter(q=>hav(q,[la,ln])>=50);ls.set('oemul-quiet',JSON.stringify(ST.quiet));   // 그 자리 [작업 아님]도 지움
+  if(!ls.get('oemul-setup'))ls.set('oemul-setup','1');   // 첫 화면 입력 전이면 정차 시간을 안 잼
+  $('sh').hidden=true;$('testBar').hidden=false;$('testTx').textContent='🧪 시험 모드 · 서버에서 근처 선로 찾는 중…';
+  if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true).then(testInfo);
+  toast('시험 모드 켜짐: 정차 시간이 10배 빠르게 갑니다');
+}
+function testInfo(){
+  if(!ST.test)return;const t=$('testTx'),m=$('tadMsg');
+  if(ST.demo){t.textContent='🧪 시험 모드 · 예시 경간 (실제 선로 아님)';return;}
+  if(!sb)ST.err='서버 연결을 못 불러왔어요 (인터넷 확인 후 앱 다시 열기)';
+  if(ST.err){t.textContent='🧪 시험 모드 · '+ST.err;m.textContent='서버에 못 닿았어요: '+ST.err;return;}
+  if(!ST.span){t.textContent='🧪 시험 모드 · 이 위치 100m 안에 선로 없음';
+    m.textContent='시험 위치에서 100m 안에 등록된 송전선로가 없어요. 철탑 바로 옆 주소(번지까지)나 철탑 좌표(예: 35.1234, 129.0123)를 넣거나, [서버 없이 예시 경간으로 보기]를 눌러 보세요.';return;}
+  t.textContent=`🧪 시험 모드 · ${ST.span.line_name} No.${ST.span.a.label}→No.${ST.span.b.label} · 정차 10배`;m.textContent='선로를 찾았어요. 위 정차 확인 막대가 차면 알림이 떠요.';
+}
+function endTest(){
+  ST.test=false;ST.demo=false;ST.anchor=null;ST.span=null;ST.spanAt=0;ST.stage='idle';ST.err='';M=null;
+  $('testBar').hidden=true;$('sh').hidden=true;if(R3)R3.first=true;
+  if(ST.real)onPos(ST.real[0],ST.real[1],ST.real[2]);else{ST.pos=null;build();paint();}
+  toast('시험 끝 · 실제 위치(GPS)로 돌아왔어요');
+}
+$('bTend').onclick=endTest;
 /* v21.104: 시험 모드 — 주소를 넣으면 카카오 주소 검색으로 위도·경도를 찾아 그 자리로 */
 const KAKAO_KEY='7bfdf9bc30d33be06aa76517a8a30f34';let kakaoP=null;
 function loadKakao(){
@@ -486,7 +514,7 @@ $('bTad').onclick=async()=>{
 };
 $('tad').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('bTad').onclick();}});
 try{const v=localStorage.getItem('oemul-test-addr');if(v)$('tad').value=v;}catch(e){}
-function demo(){ST.demo=true;ST.test=true;ST.planned=false;ST.anchor=null;
+function demo(){ST.demo=true;ST.test=true;ST.planned=false;ST.anchor=null;ST.stage='idle';ST.snooze=0;$('testBar').hidden=false;setTimeout(testInfo,0);
   ST.span={near:true,kv:154,line_name:'154kV 예시 T/L',a:{label:'21',lat:35.2,lng:128.95,h:null},b:{label:'22',lat:35.2006,lng:128.9535,h:null},dist:24};
   if(R3)R3.first=true;onPos(35.20052,128.95168,5);build();paint();toast('예시 경간: 실제 선로가 아니에요 · 정차 시간 10배 빠르게');}
 $('bDemo').onclick=demo;
