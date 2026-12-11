@@ -45,7 +45,20 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
 .sheet label{display:block;font-size:14px;font-weight:700;margin:8px 0 4px}
 .toast{position:fixed;left:50%;top:110px;transform:translateX(-50%);z-index:21;background:var(--blk);color:#fff;border-radius:12px;padding:10px 14px;font-size:14px;max-width:92vw}
 #testBar[hidden]{display:none!important}
-.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;width:0;background:var(--yel)}
+.bar{height:14px;border-radius:7px;background:var(--line);overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;width:0;background:var(--yel)}
+/* v21.112: 간결한 화면 */
+.main .big{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.main .big small{font-size:14px;color:var(--mut);font-weight:700}.main .big b{font-size:clamp(30px,9vw,40px);font-weight:900;line-height:1.1}
+.main .btns button{min-height:54px;font-size:17px}
+.fold>summary{min-height:46px;display:flex;align-items:center;gap:8px;font-weight:900;cursor:pointer;list-style:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::after{content:"▾";margin-left:auto;color:var(--mut);transition:transform .2s}
+.fold[open]>summary::after{transform:rotate(180deg)}
+.main .fold{border-top:1px solid var(--line);margin-top:8px;padding-top:2px}
+.main .fold summary b{font-weight:700;color:var(--mut)}
+details.card>summary{font-size:16px}
+.kv{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fig{height:min(42vh,320px)}
 </style>
 </head>
 <body>
@@ -53,39 +66,43 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
 <div class="hz"></div>
 <div id="testBar" hidden style="background:#6b3fa0;color:#fff;font-weight:700;font-size:14px;padding:8px 12px;display:flex;gap:8px;align-items:center;justify-content:space-between"><span id="testTx">🧪 시험 모드 켜짐 · 정차 시간 10배</span><button id="bTend" style="min-height:36px;font-size:13px;padding:0 10px">시험 끝</button></div>
 <div class="wrap">
-  <div class="card">
-    <div class="fig" id="fig"><div class="nod" id="nod">송전선로 100m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span><button id="b3c" hidden style="position:absolute;right:8px;top:8px;min-height:40px;font-size:14px;background:rgba(255,255,255,.92)">🎯 내 장비로</button></div>
-    <div class="kv">
-      <div><small>미리 본 붐~전선</small><b id="kMin">—</b></div>
-      <div><small>법정 이격</small><b id="kLeg">—</b></div>
-      <div><small>전선까지 수평</small><b id="kH">—</b></div>
-    </div>
-    <p class="note" id="reach"></p>
-  </div>
-
-  <div class="card"><h2>붐 펴기 전 미리 보기</h2>
-    <p class="note" style="margin-top:0"><b>앱은 붐이 실제로 어디 있는지 모릅니다.</b> 펴기 전에 붐 길이·각도·방향을 넣어 보고, 전선까지 거리와 안전하게 펼 수 있는 길이를 확인하세요.</p>
-    <div class="row"><label for="bl">붐 길이</label><input type="range" id="bl" min="3" max="70" step="0.5"><output id="blo"></output></div>
-    <div class="row"><label for="be">붐 각도</label><input type="range" id="be" min="0" max="85" step="1"><output id="beo"></output></div>
-    <div class="row"><label for="sw">방향(북=0)</label><input type="range" id="sw" min="0" max="359" step="1"><output id="swo"></output></div>
-    <p class="note">지면은 철탑 기초와 같은 높이로 봅니다. 전선 처짐은 여름 한낮 기준으로 넉넉하게(안전 쪽으로) 잡았어요.</p>
-  </div>
-
-  <div class="card"><h2>정차 확인</h2>
+  <!-- v21.112: 간결한 화면 — 정차 확인을 맨 위에, 나머지는 접어 둠 -->
+  <div class="card main">
+    <div class="big"><small>전선까지 수평</small><b id="kH">—</b></div>
     <div class="bar"><i id="dwB"></i></div>
     <p class="note" id="dwN">송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.</p>
     <div class="btns"><button id="bPlan" class="go">작업 예정 알리기</button><button id="bCert" class="go" hidden>📄 근접작업 안전확인서</button><button id="bDone" hidden>작업 끝</button></div>
     <p class="note" id="ackN"></p>
+    <details class="fold"><summary>장비 <b id="eqS">선택 안 함</b></summary>
+      <select id="eq" aria-label="장비"></select>
+      <p class="note">안 골라도 돼요. 그러면 '미확인 장비'로 알려져요.</p>
+    </details>
   </div>
 
-  <div class="card"><h2>내 장비</h2>
-    <div class="row"><label for="eq">장비</label><select id="eq" style="grid-column:2/4"></select></div>
+  <div class="card">
+    <div class="fig" id="fig"><div class="nod" id="nod">송전선로 100m 안에 들어오면<br>그 경간의 철탑·전선과 내 장비가 여기 보여요</div><span class="hint" id="hint" hidden>손가락으로 돌리고 벌려서 확대</span><button id="b3c" hidden style="position:absolute;right:8px;top:8px;min-height:40px;font-size:14px;background:rgba(255,255,255,.92)">🎯 내 장비로</button></div>
+  </div>
+
+  <details class="card fold" id="bpD"><summary>붐 펴기 전 미리 보기</summary>
+    <p class="note"><b>앱은 붐이 실제로 어디 있는지 모릅니다.</b> 펴기 전에 붐 길이·각도·방향을 넣어 보고 안전하게 펼 수 있는 길이를 확인하세요.</p>
+    <div class="kv">
+      <div><small>미리 본 붐~전선</small><b id="kMin">—</b></div>
+      <div><small>법정 이격</small><b id="kLeg">—</b></div>
+    </div>
+    <p class="note" id="reach"></p>
+    <div class="row"><label for="bl">붐 길이</label><input type="range" id="bl" min="3" max="70" step="0.5"><output id="blo"></output></div>
+    <div class="row"><label for="be">붐 각도</label><input type="range" id="be" min="0" max="85" step="1"><output id="beo"></output></div>
+    <div class="row"><label for="sw">방향(북=0)</label><input type="range" id="sw" min="0" max="359" step="1"><output id="swo"></output></div>
+    <p class="note">지면은 철탑 기초와 같은 높이, 전선 처짐은 여름 한낮 기준(안전 쪽)으로 잡았어요.</p>
+  </details>
+
+  <details class="card fold"><summary>내 정보</summary>
     <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
     <div class="row"><label for="nm">내 이름</label><input id="nm" autocomplete="name" placeholder="홍길동" style="grid-column:2/4"></div>
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
     <div class="row"><label>내 서명</label><div id="sgPrev" style="grid-column:2/4;display:flex;align-items:center;gap:8px;min-height:56px;border:1.5px dashed var(--line);border-radius:10px;padding:4px 8px;background:#fff;color:#5b6168;font-size:13px">아직 없음</div></div>
     <button id="bSign" style="width:100%;margin-top:4px">✍ 서명 등록 (한 번만 하면 확인서에 자동으로 들어가요)</button>
-    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.111</p>
+    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div>
     <div id="testBox" hidden style="margin-top:8px">
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 주소(또는 위도·경도)를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
       <div class="row"><label for="tad">주소</label><input id="tad" placeholder="예: 양산시 동면 가산리 123" style="grid-column:2/4" autocomplete="off"></div>
@@ -96,8 +113,9 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
       <button id="bTgo" style="width:100%">이 위치로 시험</button>
       <button id="bDemo" class="go" style="width:100%;margin-top:8px">서버 없이 예시 경간으로 보기</button>
     </div>
-    <p class="note">이 화면이 켜져 있는 동안만 위치를 확인해요(앱으로 설치하면 화면이 꺼져도 동작). 위치는 근처에 선로가 있는지 확인할 때, 송전선로 근처에 정해진 시간(10분, 전선 바로 밑은 3분) 넘게 서 있을 때, [작업 예정]을 눌렀을 때만 관할 전력지사로 갑니다.</p>
-  </div>
+    <p class="note">위치는 근처에 선로가 있는지 확인할 때, 송전선로 근처에 정해진 시간(10분, 전선 바로 밑은 3분) 넘게 서 있을 때, [작업 예정]을 눌렀을 때만 관할 전력지사로 갑니다.</p>
+    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.112</p>
+  </details>
 </div>
 <div class="sheet" id="sh" hidden></div>
 <div class="toast" id="ts" hidden></div>
@@ -365,7 +383,8 @@ function frame3(key){
 
 // ---------- 화면 ----------
 const fmt={bl:v=>v+'m',be:v=>v+'°',sw:v=>['북','북동','동','남동','남','남서','서','북서'][Math.round(v/45)%8]};
-function load(){['bl','be','sw'].forEach(k=>{$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k]);});$('bl').max=S.bm;$('eq').value=S.eq;$('bm').value=S.bm;$('ph').value=S.ph;$('nm').value=S.nm||'';}
+function eqLab(){try{$('eqS').textContent=S.eq?EQN[S.eq]:'선택 안 함';}catch(e){}}
+function load(){eqLab();['bl','be','sw'].forEach(k=>{$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k]);});$('bl').max=S.bm;$('eq').value=S.eq;$('bm').value=S.bm;$('ph').value=S.ph;$('nm').value=S.nm||'';}
 function paint(){
   const top=$('top'),r=ST.res;
   if(!ST.pos){top.className='top';$('st').textContent=ST.geoErr||'위치 찾는 중…';$('sub').textContent='위치 권한을 허용해 주세요';return;}
@@ -426,7 +445,7 @@ function planForm(){
   <div class="btns" style="margin-top:12px"><button class="go" id="pg">관할 근무자에게 보내기</button><button id="pc">취소</button></div>`);
   $('pc').onclick=()=>{$('sh').hidden=true;ST.stage='pre';ST.snooze=((Date.now()-ST.since)/1000*(ST.test?10:1))+300;};
   $('pe').value=S.eq||'';
-  $('pg').onclick=async()=>{if(!$('pe').value){toast('장비를 골라 주세요 (안전확인서에 들어가요)');$('pe').focus();return;}S.eq=$('pe').value;$('eq').value=S.eq;
+  $('pg').onclick=async()=>{if(!$('pe').value){toast('장비를 골라 주세요 (안전확인서에 들어가요)');$('pe').focus();return;}S.eq=$('pe').value;$('eq').value=S.eq;eqLab();$('bpD').open=true;
     S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
     const ok=await report('planned',$('pw').value,$('pt').value);
     if(!ok){$('pg').disabled=false;return;}
@@ -586,7 +605,7 @@ function startGeo(){
 
 // ---------- 조작 ----------
 ['bl','be','sw'].forEach(k=>$(k).addEventListener('input',()=>{S[k]=+$(k).value;$(k+'o').textContent=fmt[k](S[k]);save();refresh();}));
-$('eq').onchange=()=>{S.eq=$('eq').value;save();};
+$('eq').onchange=()=>{S.eq=$('eq').value;save();eqLab();$('eq').closest('details').open=false;try{draw3();}catch(e){}};
 $('bm').onchange=()=>{const v=parseFloat($('bm').value);if(v>=3&&v<=80){S.bm=v;$('bl').max=v;if(S.bl>v){S.bl=v;$('bl').value=v;$('blo').textContent=v+'m';}save();refresh();}};
 $('nm').onchange=()=>{S.nm=$('nm').value.trim().slice(0,20);save();};
 $('ph').onchange=()=>{S.ph=$('ph').value.replace(/[^0-9-]/g,'').slice(0,20);save();};
