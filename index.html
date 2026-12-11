@@ -4699,7 +4699,12 @@ setTimeout(()=>{try{const v=JSON.parse(lsGet(LIVE_SOS)||'null');if(v&&v.at&&Date
    · [3D 보기]·[지도]·[길찾기]·[전화]·[확인]·[작업 끝] */
 const T_EQ='tower3d_equip';
 const EQ={rows:[],chan:null,heard:{},hide:{},loadAt:0,err:'',sw:null,open:false};
-const EQN={crane:'크레인',pump:'펌프카',lift:'고소작업차'};
+const EQN={crane:'크레인',cargo:'카고크레인',pump:'펌프카',lift:'고소작업차',ladder:'사다리차',auger:'오거크레인',dump:'덤프트럭',exc:'굴착기',longexc:'롱붐 굴착기',angle:'앵글크레인',pile:'항타기',unknown:'미확인 장비'};
+/* v21.111: 기사가 버튼을 안 눌러도 정차 시간이 차면 자동으로 옴(작업 내용 '정차 10분 자동 감지') → 3D에 반투명(추정)으로, 장비를 안 골랐으면 회색 '?'
+   직원이 알림 띠의 [종류 지정]으로 장비를 정하면 진하게 바뀜 */
+const EQ_AUTO='정차 10분 자동 감지';
+const eqAuto=r=>r.work===EQ_AUTO;
+const eqSure=r=>!eqAuto(r)&&r.eq&&r.eq!=='unknown';
 (function(){const s=document.createElement('style');s.textContent=`
 #eqBan{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:94;max-width:520px;margin:0 auto;background:#ffcc00;color:#16181b;border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.45);font-size:14px;line-height:1.45;max-height:70vh;overflow:auto}
 #eqBan.dng{background:#d7261e;color:#fff}#eqBan b{font-size:16px}
@@ -4728,7 +4733,7 @@ function eqGo(r){
 }
 window.eqGoId=id=>eqGo(EQ.rows.find(x=>x.id===id));
 const eqWorking=r=>r.status!=='danger'&&Date.now()-new Date(r.created_at||r.updated_at).getTime()>=10*60e3;
-const eqStat=r=>eqDng(r)?'붐 접근 위험':eqWorking(r)?'작업중':'작업 예정';
+const eqStat=r=>eqDng(r)?'붐 접근 위험':eqAuto(r)?'정차 감지':eqWorking(r)?'작업중':'작업 예정';
 const eqFar=r=>'선로에서 '+Math.round(r.dist_h||0)+'m 떨어져 '+eqStat(r);
 /* v21.101: [📍 크레인 작업위치 찾기] → 기사 위치의 주소(지번·도로명)를 찾아 카톡·문자로 보내기
    주소: 카카오 주소 변환 → 안 되면 브이월드 지적도 주소. 한 번 찾은 주소는 기억 */
@@ -4809,11 +4814,11 @@ function eqUI(){
     if(!ban){ban=el('div');ban.id='eqBan';document.body.appendChild(ban);}
     ban.className=list.some(eqDng)?'dng':'';
     ban.innerHTML=(EQ.open?'<b>🏗 중장비 작업 현황</b> · '+EQ.rows.length+'건':'')+list.map(r=>{const dng=eqDng(r);
-      return `<div class="eq-one"><b>${dng?'⚠ 붐이 전선에 너무 가까워요':(eqWorking(r)?'🏗 중장비 작업중':'🏗 중장비 작업 예정')}</b> · ${esc(eqFar(r))}<br>
+      return `<div class="eq-one"><b>${dng?'⚠ 붐이 전선에 너무 가까워요':eqAuto(r)?'🏗 중장비 정차 감지 (기사 미신고)':(eqWorking(r)?'🏗 중장비 작업중':'🏗 중장비 작업 예정')}</b> · ${esc(eqFar(r))}<br>
       ${esc(EQN[r.eq]||'중장비')}${r.boom?' · 붐 '+r.boom+'m':''} · ${esc(r.line_name||'')} ${esc(r.span||'')}<br>
       전선까지 수평 ${Math.round(r.dist_h||0)}m${r.clear_min!=null?' · 붐~전선 '+r.clear_min+'m':''}${r.work?' · '+esc(r.work):''}${r.dur?' · '+esc(r.dur):''} · ${liveAgo(r.updated_at)}<br>📍 ${r.lat==null?'위치 없음':(eqAdrTxt(r)?esc(eqAdrTxt(r)):'주소 찾는 중…')}
       ${r.ack_name?'<br>✔ '+esc(r.ack_name)+' 확인 ('+liveAgo(r.ack_at)+')':''}
-      <div class="eq-row"><button type="button" data-eq3="${esc(r.id)}">🗼 3D 보기</button><button type="button" data-eqmap="${esc(r.id)}">🗺 지도</button><button type="button" data-eqfind="${esc(r.id)}">📍 ${esc(EQN[r.eq]||'중장비')} 작업위치 찾기</button><button type="button" data-eqgo="${esc(r.id)}">🧭 길찾기</button>${r.phone?`<a href="tel:${esc(r.phone)}">📞 기사</a>`:''}${r.ack_name?'':`<button type="button" data-eqack="${esc(r.id)}">확인(출동)</button>`}<button type="button" data-eqdone="${esc(r.id)}">작업 끝</button>${EQ.open?'':`<button type="button" data-eqhide="${esc(r.id)}">닫기</button>`}</div></div>`;}).join('')+(EQ.open?'<div class="eq-row"><button type="button" data-eqclose="1">목록 닫기</button></div>':'');
+      <div class="eq-row"><button type="button" data-eq3="${esc(r.id)}">🗼 3D 보기</button><button type="button" data-eqmap="${esc(r.id)}">🗺 지도</button><button type="button" data-eqfind="${esc(r.id)}">📍 ${esc(EQN[r.eq]||'중장비')} 작업위치 찾기</button><button type="button" data-eqgo="${esc(r.id)}">🧭 길찾기</button>${r.phone?`<a href="tel:${esc(r.phone)}">📞 기사</a>`:''}${r.ack_name?'':`<button type="button" data-eqack="${esc(r.id)}">확인(출동)</button>`}${eqSure(r)?'':`<select data-eqkind="${esc(r.id)}" aria-label="장비 종류 지정" style="flex:1 1 auto;min-height:40px;border:0;border-radius:8px;background:#fff;color:#16181b;font-weight:700;font-size:13px;padding:0 6px"><option value="">${r.eq&&r.eq!=='unknown'?'종류 확인 ('+esc(EQN[r.eq]||r.eq)+'?)':'종류 지정'}</option>${Object.keys(EQN).filter(k=>k!=='unknown').map(k=>`<option value="${k}">${EQN[k]}</option>`).join('')}</select>`}<button type="button" data-eqdone="${esc(r.id)}">작업 끝</button>${EQ.open?'':`<button type="button" data-eqhide="${esc(r.id)}">닫기</button>`}</div></div>`;}).join('')+(EQ.open?'<div class="eq-row"><button type="button" data-eqclose="1">목록 닫기</button></div>':'');
     const R=id=>EQ.rows.find(x=>x.id===id);
     ban.querySelectorAll('[data-eq3]').forEach(b=>b.onclick=()=>eqShow3D(R(b.dataset.eq3)));
     ban.querySelectorAll('[data-eqgo]').forEach(b=>b.onclick=()=>eqGo(R(b.dataset.eqgo)));
@@ -4824,6 +4829,8 @@ function eqUI(){
     ban.querySelectorAll('[data-eqclose]').forEach(b=>b.onclick=()=>{EQ.open=false;eqUI();});
     ban.querySelectorAll('[data-eqack]').forEach(b=>b.onclick=async()=>{const r=R(b.dataset.eqack);if(!r)return;
       try{const {error}=await sb.rpc('oemul_ack',{p_id:r.id,p_name:liveName()});if(error)throw error;say('확인했다고 기사 앱에 표시했어요');}catch(e){say('확인 표시를 보내지 못했어요: '+(e.message||e));}eqLoad(true);});
+    ban.querySelectorAll('[data-eqkind]').forEach(b=>b.onchange=async()=>{const r=R(b.dataset.eqkind);if(!r||!b.value)return;
+      try{const {error}=await sb.from(T_EQ).update({eq:b.value,work:eqAuto(r)?'정차 감지 · 직원이 종류 지정':r.work,updated_at:new Date().toISOString()}).eq('id',r.id);if(error)throw error;say('장비를 '+EQN[b.value]+'(으)로 정했어요');}catch(e){say('바꾸지 못했어요: '+(e.message||e));}eqLoad(true);});
     ban.querySelectorAll('[data-eqdone]').forEach(b=>b.onclick=async()=>{const r=R(b.dataset.eqdone);if(!r)return;
       try{const {error}=await sb.from(T_EQ).update({status:'done',updated_at:new Date().toISOString()}).eq('id',r.id);if(error)throw error;say('작업 끝으로 정리했어요');}catch(e){say('정리하지 못했어요: '+(e.message||e));}eqLoad(true);});
   }
@@ -4854,29 +4861,41 @@ function eqMap(){
     MP.dot(liveLayer,[r.lat,r.lng],{r:dng?14:10,w:3,fill:'#e11d1d'});   // v21.100: 빨간 점
     MP.label(liveLayer,[r.lat,r.lng],html,{pop});});
 }
-/* v21.109: 장비 종류별 3D 모양 — 크레인 / 콘크리트 펌프카 / 고소작업차
-   eqModel(T, kind, {len, el}) → Group. 원점 = 붐 받침(지면), +x = 붐이 뻗는 방향, 단위 m.
-   붐은 받침 위 2.5m에서 시작하는 직선(안전 계산과 같은 선)이라 모양만 다르고 거리 계산은 그대로. */
+/* v21.111: 장비 종류별 3D 모양 — 트럭형(크레인·카고크레인·펌프카·고소작업차·사다리차·오거크레인·덤프트럭) + 무한궤도형(굴착기·롱붐 굴착기·앵글크레인·항타기) + 미확인(?)
+   eqModel(T, kind, {len, el, ghost}) → Group. 원점 = 붐 받침(지면), +x = 붐이 뻗는 방향, 단위 m(실제 크기).
+   붐이 있는 장비는 받침 위 2.5m에서 시작하는 직선(안전 계산과 같은 선). ghost = 반투명(자동 추정) */
 function eqModel(T,kind,o){
   o=o||{};const L=Math.max(3,o.len||25),el=(o.el==null?50:o.el)*Math.PI/180,g=new T.Group();
-  const C={crane:{body:0xffcc00,boom:0xffcc00,cab:0x2b2f33},pump:{body:0xf2f2f2,boom:0xe8742a,cab:0x1f5fbf},lift:{body:0xf2f2f2,boom:0xf4f4f4,cab:0x2f8a4c}}[kind]||{body:0xffcc00,boom:0xffcc00,cab:0x2b2f33};
+  const C={crane:{body:0xffcc00,boom:0xffcc00,cab:0x2b2f33},pump:{body:0xf2f2f2,boom:0xe8742a,cab:0x1f5fbf},lift:{body:0xf2f2f2,boom:0xf4f4f4,cab:0x2f8a4c},
+    cargo:{body:0x2f6fb5,boom:0xf2f2f2,cab:0x2f6fb5},ladder:{body:0xf2f2f2,boom:0xc5ccd3,cab:0xd7261e},auger:{body:0xf2f2f2,boom:0x2f8a4c,cab:0x2f8a4c},
+    dump:{body:0xe8742a,boom:0xe8742a,cab:0x2b2f33},exc:{body:0xffb000,boom:0xffb000,cab:0x2b2f33},longexc:{body:0xffb000,boom:0xffb000,cab:0x2b2f33},
+    angle:{body:0xc8102e,boom:0xc8102e,cab:0x2b2f33},pile:{body:0x3a4148,boom:0xffcc00,cab:0x2b2f33},unknown:{body:0x9aa0a6,boom:0x9aa0a6,cab:0x6b7075}}[kind]||{body:0x9aa0a6,boom:0x9aa0a6,cab:0x6b7075};
+  if(!/^(crane|pump|lift|cargo|ladder|auger|dump|exc|longexc|angle|pile)$/.test(kind))kind='unknown';
   const mat=c=>new T.MeshLambertMaterial({color:c}),dark=mat(0x222222),grey=mat(0x8a9096);
   const box=(w,h,d,m,x,y,z)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.position.set(x,y,z);g.add(b);return b;};
   const rod=(a,b,r,m,seg)=>{const A=new T.Vector3(...a),B=new T.Vector3(...b),len=A.distanceTo(B);if(len<.01)return;
     const c=new T.Mesh(new T.CylinderGeometry(r,r,len,seg||8),m);c.position.copy(A).lerp(B,.5);c.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),B.clone().sub(A).normalize());g.add(c);return c;};
-  // 차대 (트럭) — 운전석은 붐 반대쪽(-x)
-  const tl=kind==='lift'?7:10;
-  box(tl,1,2.5,mat(C.body),-tl/2+2.5,1.2,0);
-  box(2.2,2.3,2.5,mat(C.cab),-tl+2.5+1.1,2.0,0);
-  box(.15,1.1,2.3,new T.MeshLambertMaterial({color:0x9ecbe8}),-tl+2.5-.02,2.4,0);   // 앞유리
-  const axles=kind==='lift'?[-tl+3.6,0.8]:[-tl+3.8,-2.5,-1.1,0.9];
-  axles.forEach(x=>[-1.1,1.1].forEach(z=>{const w=new T.Mesh(new T.CylinderGeometry(.55,.55,.45,14),dark);w.rotation.x=Math.PI/2;w.position.set(x,.55,z);g.add(w);}));
-  // 아웃트리거 (크레인·펌프카)
-  if(kind!=='lift')[[1.8,1],[1.8,-1],[-tl+4.6,1],[-tl+4.6,-1]].forEach(([x,s])=>{box(.35,.35,2.6,grey,x,1.0,s*2.4);box(.3,1,.3,grey,x,.5,s*3.6);box(.9,.12,.9,dark,x,.06,s*3.6);});
-  // 붐 받침(선회대)
+  const crawler=/^(exc|longexc|angle|pile)$/.test(kind);
+  if(!crawler){
+    // 차대 (트럭) — 운전석은 붐 반대쪽(-x)
+    const tl=kind==='lift'?7:kind==='dump'?8:kind==='cargo'?9:10;
+    box(tl,1,2.5,mat(kind==='cargo'||kind==='unknown'?0x5a6168:C.body),-tl/2+2.5,1.2,0);
+    box(2.2,2.3,2.5,mat(C.cab),-tl+2.5+1.1,2.0,0);
+    box(.15,1.1,2.3,new T.MeshLambertMaterial({color:0x9ecbe8}),-tl+2.5-.02,2.4,0);   // 앞유리
+    const axles=kind==='lift'?[-tl+3.6,0.8]:kind==='dump'?[-tl+3.6,0,1.4]:[-tl+3.8,-2.5,-1.1,0.9];
+    axles.forEach(x=>[-1.1,1.1].forEach(z=>{const w=new T.Mesh(new T.CylinderGeometry(.55,.55,.45,14),dark);w.rotation.x=Math.PI/2;w.position.set(x,.55,z);g.add(w);}));
+    // 아웃트리거
+    if(/^(crane|pump|cargo|ladder|auger)$/.test(kind))[[1.8,1],[1.8,-1],[-tl+4.6,1],[-tl+4.6,-1]].forEach(([x,s])=>{box(.35,.35,2.6,grey,x,1.0,s*2.4);box(.3,1,.3,grey,x,.5,s*3.6);box(.9,.12,.9,dark,x,.06,s*3.6);});
+  }else{
+    // 무한궤도 하부
+    const cl=kind==='angle'?8:kind==='pile'?6:kind==='longexc'?5:4.5,cw=kind==='angle'?5:kind==='pile'?4:2.8;
+    [-1,1].forEach(s=>{box(cl,1.1,.8,dark,0,.55,s*cw/2);});
+    box(cl*.75,.4,cw*.7,grey,0,1.1,0);
+  }
+  // 붐 선 (안전 계산과 같은 직선)
   const piv=[0,2.5,0],dir=[Math.cos(el),Math.sin(el),0],tip=[piv[0]+dir[0]*L,piv[1]+dir[1]*L,0];
   const at=t=>[piv[0]+dir[0]*L*t,piv[1]+dir[1]*L*t,0];
-  const tur=new T.Mesh(new T.CylinderGeometry(1.3,1.4,.8,20),mat(C.boom));tur.position.set(0,1.9,0);g.add(tur);
+  if(/^(crane|pump|lift|cargo|ladder|auger)$/.test(kind)){const tur=new T.Mesh(new T.CylinderGeometry(1.3,1.4,.8,20),mat(C.boom));tur.position.set(0,1.9,0);g.add(tur);}
   if(kind==='crane'){
     box(2.4,1.8,1.6,mat(C.cab),-.6,2.9,1.3);   // 조종실
     // 단(段)이 줄어드는 상자형 텔레스코픽 붐
@@ -4886,13 +4905,13 @@ function eqModel(T,kind,o){
     const hookY=Math.max(1,tip[1]-5);rod(tip,[tip[0],hookY,0],.04,dark,4);
     box(.6,.8,.4,mat(0xd7261e),tip[0],hookY-.4,0);   // 훅 블록
   }else if(kind==='pump'){
-    box(3.6,1.8,2.2,mat(0x9aa3ab),-tl+5.8,2.6,0);   // 호퍼·펌프
+    box(3.6,1.8,2.2,mat(0x9aa3ab),-4.2,2.6,0);   // 호퍼·펌프
     // 접히는 붐처럼 3마디 (같은 직선 위) + 마디 관절
     [0,1/3,2/3].forEach((t0,i)=>{const a=at(t0),b=at(t0+1/3);rod(a,b,.38-i*.08,mat(C.boom),10);
       const j=new T.Mesh(new T.SphereGeometry(.5-i*.08,12,10),grey);j.position.set(...a);g.add(j);});
     rod([at(0)[0],at(0)[1]+.55,0],[tip[0],tip[1]+.45,0],.11,grey);   // 콘크리트 배관
     rod(tip,[tip[0]+.3,Math.max(.5,tip[1]-3.5),0],.15,dark,8);         // 끝 고무호스
-  }else{ // lift
+  }else if(kind==='lift'){
     box(1.4,1.2,1.6,grey,0,2.9,0);
     rod(at(0),at(.55),.3,mat(C.boom),10);rod(at(.5),tip,.22,mat(0xdcdcdc),10);
     // 수평 유지되는 작업대(버킷) + 난간 + 작업자
@@ -4902,7 +4921,61 @@ function eqModel(T,kind,o){
     box(1.8,.06,.06,bk,bx,by+.5,-.55);box(1.8,.06,.06,bk,bx,by+.5,.55);box(.06,.06,1.1,bk,bx-.9,by+.5,0);box(.06,.06,1.1,bk,bx+.9,by+.5,0);
     box(1.8,.5,.04,bk,bx,by-.3,-.55);box(1.8,.5,.04,bk,bx,by-.3,.55);
     rod([bx,by-.55,0],[bx,by+.4,0],.18,mat(0x1f5fbf),8);const hd=new T.Mesh(new T.SphereGeometry(.2,10,8),mat(0xffffff));hd.position.set(bx,by+.62,0);g.add(hd);
+  }else if(kind==='cargo'){
+    // 적재함 + 운전석 뒤 접이식(너클) 크레인
+    box(5.8,.25,2.4,grey,-3.2,1.85,0);box(5.8,.7,.08,grey,-3.2,2.3,1.2);box(5.8,.7,.08,grey,-3.2,2.3,-1.2);
+    box(1.2,1.4,1.2,mat(C.boom),0,2.4,0);
+    rod(at(0),at(.45),.28,mat(C.boom),10);rod(at(.45),tip,.2,mat(0xdcdcdc),10);
+    const j=new T.Mesh(new T.SphereGeometry(.35,10,8),grey);j.position.set(...at(.45));g.add(j);
+    const hookY=Math.max(1,tip[1]-4);rod(tip,[tip[0],hookY,0],.04,dark,4);box(.5,.6,.4,mat(0xd7261e),tip[0],hookY-.3,0);
+  }else if(kind==='ladder'){
+    // 사다리 두 줄 + 가로대 + 끝 운반대
+    const side=.45;
+    rod([piv[0],piv[1],side],[tip[0],tip[1],side],.09,mat(C.boom),6);rod([piv[0],piv[1],-side],[tip[0],tip[1],-side],.09,mat(C.boom),6);
+    for(let t=.04;t<1;t+=Math.max(.02,1.2/L)){const p=at(t);rod([p[0],p[1],-side],[p[0],p[1],side],.04,grey,4);}
+    box(1.4,.5,1.6,mat(0xffcc00),tip[0]+.4,tip[1]-.2,0);
+  }else if(kind==='auger'){
+    // 붐 끝에 매달린 오거(나선 드릴)
+    rod(at(0),tip,.3,mat(C.boom),10);
+    const lo=Math.max(1.2,tip[1]-7);rod(tip,[tip[0],lo+2,0],.2,grey,8);rod([tip[0],lo+2,0],[tip[0],lo,0],.38,dark,10);
+    for(let y=lo+.2;y<lo+2;y+=.35){const s=new T.Mesh(new T.TorusGeometry(.45,.06,6,14),dark);s.rotation.x=Math.PI/2;s.position.set(tip[0],y,0);g.add(s);}
+  }else if(kind==='dump'){
+    // 적재함이 뒤쪽 경첩을 축으로 들림 (붐 각도 = 들림 각도, 최대 50°)
+    const a=Math.min(el,50*Math.PI/180),bg=new T.Group();bg.position.set(2.4,1.8,0);bg.rotation.z=-a;g.add(bg);
+    const bed=new T.Mesh(new T.BoxGeometry(5.8,1.7,2.4),mat(C.body));bed.position.set(-2.9,.85,0);bg.add(bed);
+    rod([-1.5,1.3,0],[2.4-3.2*Math.cos(a),1.8+3.2*Math.sin(a),0],.15,grey);   // 유압 실린더
+  }else if(kind==='exc'||kind==='longexc'){
+    // 상부 선회체 + 붐 + 암 + 버킷
+    box(3,1.4,2.6,mat(C.body),-.8,1.9,0);box(1.5,.9,2.6,dark,-2.6,1.8,0);box(1.2,1.5,1,mat(C.cab),.1,3.3,.8);
+    const bl=kind==='longexc'?Math.min(Math.max(L*.55,8),18):Math.min(Math.max(L*.6,4.5),6.5),sk=kind==='longexc'?bl*.8:3.2;
+    const e1=Math.max(el,25*Math.PI/180),A=[.9,2.4,0],B=[A[0]+bl*Math.cos(e1),A[1]+bl*Math.sin(e1),0];
+    const e2=e1-2.0,Cn=[B[0]+sk*Math.cos(e2),Math.max(.6,B[1]+sk*Math.sin(e2)),0];
+    rod(A,B,kind==='longexc'?.32:.4,mat(C.boom),8);rod(B,Cn,kind==='longexc'?.24:.32,mat(C.boom),8);
+    rod([A[0]+.3,1.9,0],[A[0]+bl*.45*Math.cos(e1),A[1]+bl*.45*Math.sin(e1)-.3,0],.14,grey);
+    box(1.1,.9,1.3,dark,Cn[0]+.2,Cn[1]-.3,0);
+  }else if(kind==='angle'){
+    // 크롤러 크레인: 격자(앵글) 붐 + 훅
+    box(4,2.4,3.4,mat(C.body),-1,2.3,0);box(1.4,2,3.4,dark,-3.6,2.3,0);box(1.4,1.6,1.1,mat(C.cab),.8,2.4,1.9);
+    const w=.65,nx=-Math.sin(el),ny=Math.cos(el),m=mat(C.boom);
+    const P=(t,s,z)=>{const p=at(t);return[p[0]+nx*s*w,p[1]+ny*s*w,z*w];};
+    [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([s,z])=>rod(P(0,s*.2,z*.2),P(1,s,z),.08,m,5));
+    const n=Math.max(4,Math.min(24,Math.round(L/2.5)));
+    for(let i=0;i<n;i++){const t0=i/n,t1=(i+1)/n;[[1],[-1]].forEach(([z])=>rod(P(t0,i%2?1:-1,z),P(t1,i%2?-1:1,z),.05,m,4));rod(P(t0,1,1),P(t1,1,-1),.05,m,4);}
+    rod([-1.5,4,0],[tip[0]*.55,tip[1]*.55,0],.05,dark,4);   // 붐 당김줄
+    const hookY=Math.max(1,tip[1]-8);rod(tip,[tip[0],hookY,0],.05,dark,4);box(.8,1.1,.6,mat(0xffcc00),tip[0],hookY-.5,0);
+  }else if(kind==='pile'){
+    // 항타기: 세로 리더 + 해머 + 파일 (높이 = 붐 길이, 10~35m)
+    const H=Math.max(10,Math.min(L,35));
+    box(3,2.2,2.6,mat(C.body),-1.2,2.2,0);box(1.2,1.6,1.1,mat(C.cab),.2,2.4,1.3);
+    box(.7,H,.7,mat(C.boom),2.2,H/2+.8,0);
+    rod([-1.8,3.3,0],[2.2,H*.65,0],.15,grey);
+    box(1.1,2.6,1.1,dark,2.9,H-2.2,0);rod([2.9,0,0],[2.9,H-3.6,0],.3,grey,10);
+  }else{ // unknown — 회색 트럭 + 물음표
+    try{const cv=document.createElement('canvas');cv.width=cv.height=128;const c=cv.getContext('2d');
+      c.fillStyle='#6b7075';c.beginPath();c.arc(64,64,60,0,7);c.fill();c.fillStyle='#fff';c.font='bold 90px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('?',64,70);
+      const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(cv),depthTest:false}));s.scale.set(5,5,1);s.position.set(-2,7.5,0);g.add(s);}catch(e){}
   }
+  if(o.ghost)g.traverse(x=>{if(x.material&&!x.isSprite){x.material.transparent=true;x.material.opacity=.42;x.material.depthWrite=false;}});
   return g;
 }
 // 3D 화면 (노란 기둥 + 이름표, 위험이면 빨강)
@@ -4919,7 +4992,7 @@ function eqScene(){
     // v21.109: 빨간 점 대신 장비 모양(크레인·펌프카·고소작업차) + 빨간 바닥 원 · 멀리서도 보이게 키움
     // v21.110: 실제 크기(1배)로 — 키우면 붐이 전선을 넘어가 보여서 헷갈림. 붐은 실제 방향을 모르니 접은 상태로 표시. 멀리서는 빨간 원·이름표로 찾음
     const dng=eqDng(r),rad=Math.max(8,h*.05);
-    const eqm=eqModel(T,r.eq,{len:12,el:10});eqm.position.set(q[0],y,q[1]);grp.add(eqm);
+    const eqm=eqModel(T,r.eq||'unknown',{len:12,el:10,ghost:!eqSure(r)});eqm.position.set(q[0],y,q[1]);grp.add(eqm);
     const ring=new T.Mesh(new T.RingGeometry(rad*1.4,rad*1.9,40),new T.MeshBasicMaterial({color:0xe11d1d,side:T.DoubleSide,transparent:true,opacity:.6,depthTest:false}));
     ring.rotation.x=-Math.PI/2;ring.position.set(q[0],y+1.5,q[1]);ring.renderOrder=997;grp.add(ring);
     const cv=document.createElement('canvas');cv.width=640;cv.height=230;const c=cv.getContext('2d');

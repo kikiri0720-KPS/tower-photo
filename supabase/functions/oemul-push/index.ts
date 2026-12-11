@@ -7,7 +7,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-const EQN: Record<string, string> = { crane: "크레인", pump: "펌프카", lift: "고소작업차" };
+const EQN: Record<string, string> = { crane: "크레인", cargo: "카고크레인", pump: "펌프카", lift: "고소작업차", ladder: "사다리차", auger: "오거크레인", dump: "덤프트럭", exc: "굴착기", longexc: "롱붐 굴착기", angle: "앵글크레인", pile: "항타기", unknown: "미확인 장비" };
 
 const b64u = (b: ArrayBuffer | Uint8Array | string) => {
   const u = typeof b === "string" ? new TextEncoder().encode(b) : new Uint8Array(b as ArrayBuffer);

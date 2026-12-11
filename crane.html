@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#16181b">
 <title>송전선 접근경보 (중장비 기사용)</title>
 <style>
-/* 외물접촉 v21.99 — 크레인·펌프카 기사용. 선로 전체 좌표는 받지 않고, 서버가 근처 경간 하나만 줌 */
+/* 외물접촉 v21.111 — 중장비 기사용. 선로 전체 좌표는 받지 않고, 서버가 근처 경간 하나만 줌 */
 :root{--bg:#f6f6f3;--card:#fff;--ink:#16181b;--mut:#5b6168;--line:#d9dcdf;--yel:#ffcc00;--red:#d7261e;--grn:#1f8a4c;--blk:#16181b}
 @media(prefers-color-scheme:dark){:root{--bg:#121416;--card:#1c1f22;--ink:#eef0f2;--mut:#9aa3ab;--line:#2c3136}}
 *{box-sizing:border-box;min-width:0}
@@ -79,13 +79,13 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
   </div>
 
   <div class="card"><h2>내 장비</h2>
-    <div class="row"><label for="eq">장비</label><select id="eq" style="grid-column:2/4"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select></div>
+    <div class="row"><label for="eq">장비</label><select id="eq" style="grid-column:2/4"></select></div>
     <div class="row"><label for="bm">붐 최대 길이</label><input id="bm" type="number" inputmode="decimal" min="3" max="80" step="0.5"><output>m</output></div>
     <div class="row"><label for="nm">내 이름</label><input id="nm" autocomplete="name" placeholder="홍길동" style="grid-column:2/4"></div>
     <div class="row"><label for="ph">내 연락처</label><input id="ph" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" style="grid-column:2/4"></div>
     <div class="row"><label>내 서명</label><div id="sgPrev" style="grid-column:2/4;display:flex;align-items:center;gap:8px;min-height:56px;border:1.5px dashed var(--line);border-radius:10px;padding:4px 8px;background:#fff;color:#5b6168;font-size:13px">아직 없음</div></div>
     <button id="bSign" style="width:100%;margin-top:4px">✍ 서명 등록 (한 번만 하면 확인서에 자동으로 들어가요)</button>
-    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.109</p>
+    <div class="btns" style="margin-top:8px"><button id="bTest">🧪 시험 모드</button></div><p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.111</p>
     <div id="testBox" hidden style="margin-top:8px">
       <p class="note">현장이 아닐 때 시험해 보는 칸이에요. 철탑 근처 주소(또는 위도·경도)를 넣으면 그 자리에 서 있는 것처럼 동작하고, 정차 시간은 10배 빠르게 갑니다.</p>
       <div class="row"><label for="tad">주소</label><input id="tad" placeholder="예: 양산시 동면 가산리 123" style="grid-column:2/4" autocomplete="off"></div>
@@ -96,7 +96,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:#c99a00
       <button id="bTgo" style="width:100%">이 위치로 시험</button>
       <button id="bDemo" class="go" style="width:100%;margin-top:8px">서버 없이 예시 경간으로 보기</button>
     </div>
-    <p class="note">이 화면이 켜져 있는 동안만 위치를 확인해요(앱으로 설치하면 화면이 꺼져도 동작). 위치는 근처에 선로가 있는지 확인할 때와 [작업 예정]을 눌렀을 때만 서버로 갑니다.</p>
+    <p class="note">이 화면이 켜져 있는 동안만 위치를 확인해요(앱으로 설치하면 화면이 꺼져도 동작). 위치는 근처에 선로가 있는지 확인할 때, 송전선로 근처에 정해진 시간(10분, 전선 바로 밑은 3분) 넘게 서 있을 때, [작업 예정]을 눌렀을 때만 관할 전력지사로 갑니다.</p>
   </div>
 </div>
 <div class="sheet" id="sh" hidden></div>
@@ -116,12 +116,16 @@ const BGEO=CP&&CP.BackgroundGeolocation, NOTI=CP&&CP.LocalNotifications;
 function notify(title,body){if(!NOTI)return;try{NOTI.schedule({notifications:[{id:Math.floor(Math.random()*2e9),title,body}]}).catch(()=>{});}catch(e){}}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let TOKEN=ls.get('oemul-token');if(!TOKEN){TOKEN=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36)+Math.random().toString(36).slice(2));ls.set('oemul-token',TOKEN);}
-const S=Object.assign({eq:'crane',bm:40,ph:'',bl:25,be:50,sw:0},JSON.parse(ls.get('oemul-me')||'{}'));S.rp=0;   // 와이어는 따로 안 봄 (붐만)
+const S=Object.assign({eq:'',bm:40,ph:'',bl:25,be:50,sw:0},JSON.parse(ls.get('oemul-me')||'{}'));S.rp=0;   // 와이어는 따로 안 봄 (붐만)
 /* v21.107: 기사 정보·서명은 한 번 등록하면 계속 씀 — 화면 저장소 + 앱 안 파일 두 군데에 보관 */
 const FSP=(()=>{try{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins.Filesystem||null;}catch(e){return null;}})();
 function backup(){if(!FSP)return;try{FSP.writeFile({path:'oemul-profile.json',directory:'DATA',encoding:'utf8',data:JSON.stringify({me:ls.get('oemul-me'),sign:ls.get('oemul-sign'),setup:ls.get('oemul-setup')})}).catch(()=>{});}catch(e){}}
 const save=()=>{ls.set('oemul-me',JSON.stringify(S));backup();};
-const EQN={crane:'이동식 크레인',pump:'콘크리트 펌프카',lift:'고소작업차'};
+/* v21.111: 장비 11종 (트럭형·무한궤도형) — 고르지 않으면 '미확인'으로 보내고, 3D 기별관리에서 직원이 종류를 정할 수 있음 */
+const EQN={crane:'이동식 크레인',cargo:'카고크레인',pump:'콘크리트 펌프카',lift:'고소작업차',ladder:'사다리차',auger:'오거크레인(천공기)',dump:'덤프트럭',exc:'굴착기',longexc:'롱붐 굴착기',angle:'앵글크레인',pile:'항타기'};
+const EQ_OPTS='<option value="">선택 안 함</option><optgroup label="트럭형">'+['crane','cargo','pump','lift','ladder','auger','dump'].map(k=>`<option value="${k}">${EQN[k]}</option>`).join('')+'</optgroup><optgroup label="무한궤도형">'+['exc','longexc','angle','pile'].map(k=>`<option value="${k}">${EQN[k]}</option>`).join('')+'</optgroup>';
+try{$('eq').innerHTML=EQ_OPTS;}catch(e){}
+const AUTO_WORK='정차 10분 자동 감지';   // 3D 기별관리가 이 글자로 '자동 감지(추정)'를 구분
 const GEO={154:{h:[30,37,44],o:[5,5.8,5],top:50},345:{h:[40,50,60],o:[7.5,8.5,7.5],top:68},765:{h:[55,70,85],o:[12,14,12],top:95}};
 const legal=kv=>{const vg=kv/Math.sqrt(3);return (300+(vg>50?Math.ceil((vg-50)/10)*10:0))/100;};
 
@@ -205,29 +209,41 @@ function build(){
 const V=p=>new THREE.Vector3(p[0],p[2],-p[1]);   // 북=-z, 높이=y
 function label(t,bg){const c=document.createElement('canvas');c.width=420;c.height=110;const x=c.getContext('2d');x.fillStyle=bg;x.fillRect(0,0,420,110);x.fillStyle='#fff';x.font='bold 56px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t,210,58);
   const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.renderOrder=9;return s;}
-/* v21.109: 장비 종류별 3D 모양 — 크레인 / 콘크리트 펌프카 / 고소작업차
-   eqModel(T, kind, {len, el}) → Group. 원점 = 붐 받침(지면), +x = 붐이 뻗는 방향, 단위 m.
-   붐은 받침 위 2.5m에서 시작하는 직선(안전 계산과 같은 선)이라 모양만 다르고 거리 계산은 그대로. */
+/* v21.111: 장비 종류별 3D 모양 — 트럭형(크레인·카고크레인·펌프카·고소작업차·사다리차·오거크레인·덤프트럭) + 무한궤도형(굴착기·롱붐 굴착기·앵글크레인·항타기) + 미확인(?)
+   eqModel(T, kind, {len, el, ghost}) → Group. 원점 = 붐 받침(지면), +x = 붐이 뻗는 방향, 단위 m(실제 크기).
+   붐이 있는 장비는 받침 위 2.5m에서 시작하는 직선(안전 계산과 같은 선). ghost = 반투명(자동 추정) */
 function eqModel(T,kind,o){
   o=o||{};const L=Math.max(3,o.len||25),el=(o.el==null?50:o.el)*Math.PI/180,g=new T.Group();
-  const C={crane:{body:0xffcc00,boom:0xffcc00,cab:0x2b2f33},pump:{body:0xf2f2f2,boom:0xe8742a,cab:0x1f5fbf},lift:{body:0xf2f2f2,boom:0xf4f4f4,cab:0x2f8a4c}}[kind]||{body:0xffcc00,boom:0xffcc00,cab:0x2b2f33};
+  const C={crane:{body:0xffcc00,boom:0xffcc00,cab:0x2b2f33},pump:{body:0xf2f2f2,boom:0xe8742a,cab:0x1f5fbf},lift:{body:0xf2f2f2,boom:0xf4f4f4,cab:0x2f8a4c},
+    cargo:{body:0x2f6fb5,boom:0xf2f2f2,cab:0x2f6fb5},ladder:{body:0xf2f2f2,boom:0xc5ccd3,cab:0xd7261e},auger:{body:0xf2f2f2,boom:0x2f8a4c,cab:0x2f8a4c},
+    dump:{body:0xe8742a,boom:0xe8742a,cab:0x2b2f33},exc:{body:0xffb000,boom:0xffb000,cab:0x2b2f33},longexc:{body:0xffb000,boom:0xffb000,cab:0x2b2f33},
+    angle:{body:0xc8102e,boom:0xc8102e,cab:0x2b2f33},pile:{body:0x3a4148,boom:0xffcc00,cab:0x2b2f33},unknown:{body:0x9aa0a6,boom:0x9aa0a6,cab:0x6b7075}}[kind]||{body:0x9aa0a6,boom:0x9aa0a6,cab:0x6b7075};
+  if(!/^(crane|pump|lift|cargo|ladder|auger|dump|exc|longexc|angle|pile)$/.test(kind))kind='unknown';
   const mat=c=>new T.MeshLambertMaterial({color:c}),dark=mat(0x222222),grey=mat(0x8a9096);
   const box=(w,h,d,m,x,y,z)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.position.set(x,y,z);g.add(b);return b;};
   const rod=(a,b,r,m,seg)=>{const A=new T.Vector3(...a),B=new T.Vector3(...b),len=A.distanceTo(B);if(len<.01)return;
     const c=new T.Mesh(new T.CylinderGeometry(r,r,len,seg||8),m);c.position.copy(A).lerp(B,.5);c.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),B.clone().sub(A).normalize());g.add(c);return c;};
-  // 차대 (트럭) — 운전석은 붐 반대쪽(-x)
-  const tl=kind==='lift'?7:10;
-  box(tl,1,2.5,mat(C.body),-tl/2+2.5,1.2,0);
-  box(2.2,2.3,2.5,mat(C.cab),-tl+2.5+1.1,2.0,0);
-  box(.15,1.1,2.3,new T.MeshLambertMaterial({color:0x9ecbe8}),-tl+2.5-.02,2.4,0);   // 앞유리
-  const axles=kind==='lift'?[-tl+3.6,0.8]:[-tl+3.8,-2.5,-1.1,0.9];
-  axles.forEach(x=>[-1.1,1.1].forEach(z=>{const w=new T.Mesh(new T.CylinderGeometry(.55,.55,.45,14),dark);w.rotation.x=Math.PI/2;w.position.set(x,.55,z);g.add(w);}));
-  // 아웃트리거 (크레인·펌프카)
-  if(kind!=='lift')[[1.8,1],[1.8,-1],[-tl+4.6,1],[-tl+4.6,-1]].forEach(([x,s])=>{box(.35,.35,2.6,grey,x,1.0,s*2.4);box(.3,1,.3,grey,x,.5,s*3.6);box(.9,.12,.9,dark,x,.06,s*3.6);});
-  // 붐 받침(선회대)
+  const crawler=/^(exc|longexc|angle|pile)$/.test(kind);
+  if(!crawler){
+    // 차대 (트럭) — 운전석은 붐 반대쪽(-x)
+    const tl=kind==='lift'?7:kind==='dump'?8:kind==='cargo'?9:10;
+    box(tl,1,2.5,mat(kind==='cargo'||kind==='unknown'?0x5a6168:C.body),-tl/2+2.5,1.2,0);
+    box(2.2,2.3,2.5,mat(C.cab),-tl+2.5+1.1,2.0,0);
+    box(.15,1.1,2.3,new T.MeshLambertMaterial({color:0x9ecbe8}),-tl+2.5-.02,2.4,0);   // 앞유리
+    const axles=kind==='lift'?[-tl+3.6,0.8]:kind==='dump'?[-tl+3.6,0,1.4]:[-tl+3.8,-2.5,-1.1,0.9];
+    axles.forEach(x=>[-1.1,1.1].forEach(z=>{const w=new T.Mesh(new T.CylinderGeometry(.55,.55,.45,14),dark);w.rotation.x=Math.PI/2;w.position.set(x,.55,z);g.add(w);}));
+    // 아웃트리거
+    if(/^(crane|pump|cargo|ladder|auger)$/.test(kind))[[1.8,1],[1.8,-1],[-tl+4.6,1],[-tl+4.6,-1]].forEach(([x,s])=>{box(.35,.35,2.6,grey,x,1.0,s*2.4);box(.3,1,.3,grey,x,.5,s*3.6);box(.9,.12,.9,dark,x,.06,s*3.6);});
+  }else{
+    // 무한궤도 하부
+    const cl=kind==='angle'?8:kind==='pile'?6:kind==='longexc'?5:4.5,cw=kind==='angle'?5:kind==='pile'?4:2.8;
+    [-1,1].forEach(s=>{box(cl,1.1,.8,dark,0,.55,s*cw/2);});
+    box(cl*.75,.4,cw*.7,grey,0,1.1,0);
+  }
+  // 붐 선 (안전 계산과 같은 직선)
   const piv=[0,2.5,0],dir=[Math.cos(el),Math.sin(el),0],tip=[piv[0]+dir[0]*L,piv[1]+dir[1]*L,0];
   const at=t=>[piv[0]+dir[0]*L*t,piv[1]+dir[1]*L*t,0];
-  const tur=new T.Mesh(new T.CylinderGeometry(1.3,1.4,.8,20),mat(C.boom));tur.position.set(0,1.9,0);g.add(tur);
+  if(/^(crane|pump|lift|cargo|ladder|auger)$/.test(kind)){const tur=new T.Mesh(new T.CylinderGeometry(1.3,1.4,.8,20),mat(C.boom));tur.position.set(0,1.9,0);g.add(tur);}
   if(kind==='crane'){
     box(2.4,1.8,1.6,mat(C.cab),-.6,2.9,1.3);   // 조종실
     // 단(段)이 줄어드는 상자형 텔레스코픽 붐
@@ -237,13 +253,13 @@ function eqModel(T,kind,o){
     const hookY=Math.max(1,tip[1]-5);rod(tip,[tip[0],hookY,0],.04,dark,4);
     box(.6,.8,.4,mat(0xd7261e),tip[0],hookY-.4,0);   // 훅 블록
   }else if(kind==='pump'){
-    box(3.6,1.8,2.2,mat(0x9aa3ab),-tl+5.8,2.6,0);   // 호퍼·펌프
+    box(3.6,1.8,2.2,mat(0x9aa3ab),-4.2,2.6,0);   // 호퍼·펌프
     // 접히는 붐처럼 3마디 (같은 직선 위) + 마디 관절
     [0,1/3,2/3].forEach((t0,i)=>{const a=at(t0),b=at(t0+1/3);rod(a,b,.38-i*.08,mat(C.boom),10);
       const j=new T.Mesh(new T.SphereGeometry(.5-i*.08,12,10),grey);j.position.set(...a);g.add(j);});
     rod([at(0)[0],at(0)[1]+.55,0],[tip[0],tip[1]+.45,0],.11,grey);   // 콘크리트 배관
     rod(tip,[tip[0]+.3,Math.max(.5,tip[1]-3.5),0],.15,dark,8);         // 끝 고무호스
-  }else{ // lift
+  }else if(kind==='lift'){
     box(1.4,1.2,1.6,grey,0,2.9,0);
     rod(at(0),at(.55),.3,mat(C.boom),10);rod(at(.5),tip,.22,mat(0xdcdcdc),10);
     // 수평 유지되는 작업대(버킷) + 난간 + 작업자
@@ -253,7 +269,61 @@ function eqModel(T,kind,o){
     box(1.8,.06,.06,bk,bx,by+.5,-.55);box(1.8,.06,.06,bk,bx,by+.5,.55);box(.06,.06,1.1,bk,bx-.9,by+.5,0);box(.06,.06,1.1,bk,bx+.9,by+.5,0);
     box(1.8,.5,.04,bk,bx,by-.3,-.55);box(1.8,.5,.04,bk,bx,by-.3,.55);
     rod([bx,by-.55,0],[bx,by+.4,0],.18,mat(0x1f5fbf),8);const hd=new T.Mesh(new T.SphereGeometry(.2,10,8),mat(0xffffff));hd.position.set(bx,by+.62,0);g.add(hd);
+  }else if(kind==='cargo'){
+    // 적재함 + 운전석 뒤 접이식(너클) 크레인
+    box(5.8,.25,2.4,grey,-3.2,1.85,0);box(5.8,.7,.08,grey,-3.2,2.3,1.2);box(5.8,.7,.08,grey,-3.2,2.3,-1.2);
+    box(1.2,1.4,1.2,mat(C.boom),0,2.4,0);
+    rod(at(0),at(.45),.28,mat(C.boom),10);rod(at(.45),tip,.2,mat(0xdcdcdc),10);
+    const j=new T.Mesh(new T.SphereGeometry(.35,10,8),grey);j.position.set(...at(.45));g.add(j);
+    const hookY=Math.max(1,tip[1]-4);rod(tip,[tip[0],hookY,0],.04,dark,4);box(.5,.6,.4,mat(0xd7261e),tip[0],hookY-.3,0);
+  }else if(kind==='ladder'){
+    // 사다리 두 줄 + 가로대 + 끝 운반대
+    const side=.45;
+    rod([piv[0],piv[1],side],[tip[0],tip[1],side],.09,mat(C.boom),6);rod([piv[0],piv[1],-side],[tip[0],tip[1],-side],.09,mat(C.boom),6);
+    for(let t=.04;t<1;t+=Math.max(.02,1.2/L)){const p=at(t);rod([p[0],p[1],-side],[p[0],p[1],side],.04,grey,4);}
+    box(1.4,.5,1.6,mat(0xffcc00),tip[0]+.4,tip[1]-.2,0);
+  }else if(kind==='auger'){
+    // 붐 끝에 매달린 오거(나선 드릴)
+    rod(at(0),tip,.3,mat(C.boom),10);
+    const lo=Math.max(1.2,tip[1]-7);rod(tip,[tip[0],lo+2,0],.2,grey,8);rod([tip[0],lo+2,0],[tip[0],lo,0],.38,dark,10);
+    for(let y=lo+.2;y<lo+2;y+=.35){const s=new T.Mesh(new T.TorusGeometry(.45,.06,6,14),dark);s.rotation.x=Math.PI/2;s.position.set(tip[0],y,0);g.add(s);}
+  }else if(kind==='dump'){
+    // 적재함이 뒤쪽 경첩을 축으로 들림 (붐 각도 = 들림 각도, 최대 50°)
+    const a=Math.min(el,50*Math.PI/180),bg=new T.Group();bg.position.set(2.4,1.8,0);bg.rotation.z=-a;g.add(bg);
+    const bed=new T.Mesh(new T.BoxGeometry(5.8,1.7,2.4),mat(C.body));bed.position.set(-2.9,.85,0);bg.add(bed);
+    rod([-1.5,1.3,0],[2.4-3.2*Math.cos(a),1.8+3.2*Math.sin(a),0],.15,grey);   // 유압 실린더
+  }else if(kind==='exc'||kind==='longexc'){
+    // 상부 선회체 + 붐 + 암 + 버킷
+    box(3,1.4,2.6,mat(C.body),-.8,1.9,0);box(1.5,.9,2.6,dark,-2.6,1.8,0);box(1.2,1.5,1,mat(C.cab),.1,3.3,.8);
+    const bl=kind==='longexc'?Math.min(Math.max(L*.55,8),18):Math.min(Math.max(L*.6,4.5),6.5),sk=kind==='longexc'?bl*.8:3.2;
+    const e1=Math.max(el,25*Math.PI/180),A=[.9,2.4,0],B=[A[0]+bl*Math.cos(e1),A[1]+bl*Math.sin(e1),0];
+    const e2=e1-2.0,Cn=[B[0]+sk*Math.cos(e2),Math.max(.6,B[1]+sk*Math.sin(e2)),0];
+    rod(A,B,kind==='longexc'?.32:.4,mat(C.boom),8);rod(B,Cn,kind==='longexc'?.24:.32,mat(C.boom),8);
+    rod([A[0]+.3,1.9,0],[A[0]+bl*.45*Math.cos(e1),A[1]+bl*.45*Math.sin(e1)-.3,0],.14,grey);
+    box(1.1,.9,1.3,dark,Cn[0]+.2,Cn[1]-.3,0);
+  }else if(kind==='angle'){
+    // 크롤러 크레인: 격자(앵글) 붐 + 훅
+    box(4,2.4,3.4,mat(C.body),-1,2.3,0);box(1.4,2,3.4,dark,-3.6,2.3,0);box(1.4,1.6,1.1,mat(C.cab),.8,2.4,1.9);
+    const w=.65,nx=-Math.sin(el),ny=Math.cos(el),m=mat(C.boom);
+    const P=(t,s,z)=>{const p=at(t);return[p[0]+nx*s*w,p[1]+ny*s*w,z*w];};
+    [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([s,z])=>rod(P(0,s*.2,z*.2),P(1,s,z),.08,m,5));
+    const n=Math.max(4,Math.min(24,Math.round(L/2.5)));
+    for(let i=0;i<n;i++){const t0=i/n,t1=(i+1)/n;[[1],[-1]].forEach(([z])=>rod(P(t0,i%2?1:-1,z),P(t1,i%2?-1:1,z),.05,m,4));rod(P(t0,1,1),P(t1,1,-1),.05,m,4);}
+    rod([-1.5,4,0],[tip[0]*.55,tip[1]*.55,0],.05,dark,4);   // 붐 당김줄
+    const hookY=Math.max(1,tip[1]-8);rod(tip,[tip[0],hookY,0],.05,dark,4);box(.8,1.1,.6,mat(0xffcc00),tip[0],hookY-.5,0);
+  }else if(kind==='pile'){
+    // 항타기: 세로 리더 + 해머 + 파일 (높이 = 붐 길이, 10~35m)
+    const H=Math.max(10,Math.min(L,35));
+    box(3,2.2,2.6,mat(C.body),-1.2,2.2,0);box(1.2,1.6,1.1,mat(C.cab),.2,2.4,1.3);
+    box(.7,H,.7,mat(C.boom),2.2,H/2+.8,0);
+    rod([-1.8,3.3,0],[2.2,H*.65,0],.15,grey);
+    box(1.1,2.6,1.1,dark,2.9,H-2.2,0);rod([2.9,0,0],[2.9,H-3.6,0],.3,grey,10);
+  }else{ // unknown — 회색 트럭 + 물음표
+    try{const cv=document.createElement('canvas');cv.width=cv.height=128;const c=cv.getContext('2d');
+      c.fillStyle='#6b7075';c.beginPath();c.arc(64,64,60,0,7);c.fill();c.fillStyle='#fff';c.font='bold 90px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('?',64,70);
+      const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(cv),depthTest:false}));s.scale.set(5,5,1);s.position.set(-2,7.5,0);g.add(s);}catch(e){}
   }
+  if(o.ghost)g.traverse(x=>{if(x.material&&!x.isSprite){x.material.transparent=true;x.material.opacity=.42;x.material.depthWrite=false;}});
   return g;
 }
 function draw3(){
@@ -275,7 +345,7 @@ function draw3(){
     const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),40,M.leg,10,false),new THREE.MeshBasicMaterial({color:0xd7261e,transparent:true,opacity:w===near?.32:.14,depthWrite:false}));G.add(tube);});
   // 장비
   // v21.109: 장비 종류별 모양 (크레인·펌프카·고소작업차) — 붐 선은 안전 계산과 같음
-  const eqm=eqModel(THREE,S.eq,{len:S.bl,el:S.be});eqm.position.copy(V([M.me[0],M.me[1],0]));eqm.rotation.y=-S.sw*Math.PI/180+Math.PI/2;G.add(eqm);
+  const eqm=eqModel(THREE,S.eq||'unknown',{len:S.bl,el:S.be});eqm.position.copy(V([M.me[0],M.me[1],0]));eqm.rotation.y=-S.sw*Math.PI/180+Math.PI/2;G.add(eqm);
   // 가장 가까운 두 점 사이
   if(ST.res){const r=ST.res,col=r.lv==='d'?0xd7261e:r.lv==='c'?0xd99a00:0x1f8a4c;
     const dl=new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(r.b.c1),V(r.b.c2)]),new THREE.LineDashedMaterial({color:col,dashSize:1.5,gapSize:1}));dl.computeLineDistances();dl.renderOrder=8;G.add(dl);
@@ -318,37 +388,46 @@ const quietHere=()=>ST.pos&&ST.quiet.some(q=>hav(q,ST.pos)<50);
 function dwell(){
   if(!ls.get('oemul-setup'))return;
   if(!M||!ST.pos||ST.planned){$('dwB').style.width='0';$('dwN').textContent=ST.planned?'작업 예정을 알렸어요. 이 현장에서는 근처 알림을 더 띄우지 않아요.':'송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.';return;}
-  if(!ST.anchor||hav(ST.anchor,ST.pos)>25){ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
+  if(!ST.anchor||hav(ST.anchor,ST.pos)>25){if(ST.auto){ST.auto=false;report('done');}ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
   const lim=(ST.res.h<=30?3:10)*60,sec=(Date.now()-ST.since)/1000*(ST.test?10:1),pct=Math.min(100,sec/lim*100);
   $('dwB').style.width=pct+'%';
   $('dwN').textContent=quietHere()?'이 자리는 [작업 아님]으로 표시했어요.':`이 자리에 ${mmss(sec)}째 서 있어요 · ${lim/60}분이 되면 알려 드려요${ST.res.h<=30?' (전선 바로 밑이라 짧게)':''}`;
   if(quietHere())return;
   if(ST.stage==='idle'&&sec>=lim/2){ST.stage='pre';toast('🔕 근처에 송전선로가 있어요');}
-  if(ST.stage!=='alert'&&sec>=lim&&sec>=ST.snooze){ST.stage='alert';showAlert(sec);}
+  if(ST.stage!=='alert'&&sec>=lim&&sec>=ST.snooze){ST.stage='alert';if(!ST.auto)autoReport();showAlert(sec);}
 }
 setInterval(dwell,1000);
+/* v21.111: 정차 시간이 차면 버튼을 안 눌러도 위치·장비를 관할 근무자에게 자동으로 보냄 (장비를 안 골랐으면 '미확인')
+   서버는 그대로: 상태 planned + 작업 내용 '정차 10분 자동 감지' → 3D 기별관리에서 반투명(추정)으로 표시 */
+async function autoReport(){ST.auto=true;
+  if(ST.demo){toast('(예시) 위치를 관할 근무자에게 자동으로 보냈다고 가정해요');return;}
+  const ok=await report('planned',AUTO_WORK,'');if(!ok)ST.auto=false;}
 function sheet(h){const e=$('sh');e.innerHTML=h;e.hidden=false;return e;}
 function showAlert(sec){
   const sp=ST.span;
   sheet(`<h3>⚠ 근처에 ${sp.kv}kV 송전선로가 있어요</h3>
   <p>이곳에 ${mmss(sec)}째 서 있어요. 전선까지 수평으로 약 ${Math.round(ST.res.h)}m예요. 붐이나 와이어가 전선 가까이 가면 닿지 않아도 감전될 수 있어요.</p>
+  <p>이 위치와 장비(${S.eq?escH(EQN[S.eq]):'미확인'})는 관할 전력지사 근무자에게 자동으로 알려졌어요.</p>
   <p><b>여기서 작업하실 예정이면 [작업 예정]을 눌러 주세요.</b> 관할 전력지사 근무자에게 알려 안전하게 작업하도록 도와드리고, 그 뒤로는 이 알림을 다시 띄우지 않아요.</p>
   <div class="btns"><button class="go" id="a1">작업 예정</button><button id="a2">작업 아님</button><button id="a3">5분 뒤 다시</button></div>`);
   try{navigator.vibrate&&navigator.vibrate([300,100,300]);}catch(e){}
   notify(`⚠ 근처에 ${sp.kv}kV 송전선로가 있어요`,`전선까지 약 ${Math.round(ST.res.h)}m · 작업하실 예정이면 앱을 열어 [작업 예정]을 눌러 주세요`);
   $('a1').onclick=planForm;
-  $('a2').onclick=()=>{ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
+  $('a2').onclick=()=>{if(ST.auto){ST.auto=false;report('done');}ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
   $('a3').onclick=()=>{ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
 }
 function planForm(){
   if(!M){toast('송전선로 100m 안에서만 알릴 수 있어요');return;}
   sheet(`<h3>작업 예정 알리기</h3>
+  <label for="pe">장비</label><select id="pe">${EQ_OPTS}</select>
   <label for="pw">작업 내용</label><select id="pw"><option>자재 인양</option><option>콘크리트 타설</option><option>고소작업</option><option>수목·간판 작업</option><option>기타</option></select>
   <label for="pt">작업 시간</label><select id="pt"><option>1시간 이내</option><option>반나절</option><option>하루</option><option>여러 날</option></select>
   ${S.ph?`<p class="note" style="margin:10px 0 0">보내는 사람 : <b>${escH(S.nm||'')}</b> · ${escH(S.ph)} <span style="opacity:.8">(바꾸려면 '내 장비'에서)</span></p><input id="pp" type="hidden" value="${escH(S.ph)}">`:`<label for="pp">내 연락처</label><input id="pp" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000">`}
   <div class="btns" style="margin-top:12px"><button class="go" id="pg">관할 근무자에게 보내기</button><button id="pc">취소</button></div>`);
   $('pc').onclick=()=>{$('sh').hidden=true;ST.stage='pre';ST.snooze=((Date.now()-ST.since)/1000*(ST.test?10:1))+300;};
-  $('pg').onclick=async()=>{S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
+  $('pe').value=S.eq||'';
+  $('pg').onclick=async()=>{if(!$('pe').value){toast('장비를 골라 주세요 (안전확인서에 들어가요)');$('pe').focus();return;}S.eq=$('pe').value;$('eq').value=S.eq;
+    S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
     const ok=await report('planned',$('pw').value,$('pt').value);
     if(!ok){$('pg').disabled=false;return;}
     ST.planned=true;ls.set('oemul-planned','1');
@@ -359,7 +438,7 @@ function planForm(){
 async function report(status,work,dur){
   if(ST.demo){if(status==='planned'){ST.rep={id:'예시',at:new Date().toISOString(),work:work||'',dur:dur||''};}toast('예시 화면이라 실제로 보내지 않았어요');return true;}
   if(!sb){toast('서버에 연결할 수 없어요');return false;}
-  try{const {data,error}=await sb.rpc('oemul_report',{p_token:TOKEN,p_eq:S.eq,p_boom:+S.bm||null,p_lat:ST.pos?ST.pos[0]:null,p_lng:ST.pos?ST.pos[1]:null,p_acc:ST.acc,p_work:work||'',p_dur:dur||'',p_phone:S.ph||'',p_status:status,p_clear:ST.res?Math.round(ST.res.b.d*10)/10:null});
+  try{const {data,error}=await sb.rpc('oemul_report',{p_token:TOKEN,p_eq:S.eq||'unknown',p_boom:+S.bm||null,p_lat:ST.pos?ST.pos[0]:null,p_lng:ST.pos?ST.pos[1]:null,p_acc:ST.acc,p_work:work||'',p_dur:dur||'',p_phone:S.ph||'',p_status:status,p_clear:ST.res?Math.round(ST.res.b.d*10)/10:null});
     if(error)throw error;if(status==='planned'){ST.rep={id:data&&data.id||'',at:new Date().toISOString(),work:work||'',dur:dur||''};ls.set('oemul-rep',JSON.stringify(ST.rep));}return true;}
   catch(e){toast('보내지 못했어요: '+(/m 안이 아니에요/.test(e.message||'')?'송전선로 100m 안이 아니에요':/oemul_report|PGRST202/.test((e.message||'')+(e.code||''))?'서버 준비 전이에요':'인터넷 연결을 확인해 주세요'));return false;}
 }
@@ -581,8 +660,8 @@ function demo(){ST.demo=true;ST.test=true;ST.planned=false;ST.anchor=null;ST.sta
   if(R3)R3.first=true;onPos(35.20052,128.95168,5);build();paint();toast('예시 경간: 실제 선로가 아니에요 · 정차 시간 10배 빠르게');}
 $('bDemo').onclick=demo;
 function firstRun(){if(ls.get('oemul-setup'))return;
-  sheet(`<h3>처음 한 번만 적어 주세요</h3><p>다음부터는 자동으로 들어가요. 작업 예정을 알릴 때 관할 근무자가 이 번호로 연락드려요. 저장하면 서명도 한 번 받아요.</p>
-  <label for="f1">장비</label><select id="f1"><option value="crane">이동식 크레인</option><option value="pump">콘크리트 펌프카</option><option value="lift">고소작업차</option></select>
+  sheet(`<h3>처음 한 번만 적어 주세요</h3><p>다음부터는 자동으로 들어가요. 작업 예정을 알릴 때 관할 근무자가 이 번호로 연락드려요. 저장하면 서명도 한 번 받아요.</p><p class="note" style="margin-top:0">송전선로 100m 안에 10분 넘게 서 있으면 위치·장비·연락처가 관할 전력지사 근무자에게 자동으로 알려져요. 장비는 안 골라도 돼요.</p>
+  <label for="f1">장비</label><select id="f1">${EQ_OPTS}</select>
   <label for="f2">붐 최대 길이 (m)</label><input id="f2" type="number" inputmode="decimal" min="3" max="80" value="${S.bm}">
   <label for="f0">내 이름</label><input id="f0" autocomplete="name" placeholder="홍길동" value="${escH(S.nm||'')}">
   <label for="f3">내 연락처</label><input id="f3" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" value="${S.ph||''}">
