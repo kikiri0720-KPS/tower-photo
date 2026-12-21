@@ -1145,6 +1145,8 @@ const PATCH={};   // 철탑 id+범위 → Promise<{tex,z,px0,py0,w,h}>
 function dropNear(){
   if(!world)return;
   fitDrop();
+  lookUpOff(false);
+  {const o=world.userData.ladderD;if(o){world.remove(o);o.traverse(x=>{if(x.geometry)x.geometry.dispose();});world.userData.ladderD=null;}}
   ['patch','steelD'].forEach(k=>{const o=world.userData[k];if(o){world.remove(o);if(o.geometry)o.geometry.dispose();if(o.material&&k==='steelD')o.material.dispose();if(o.material&&k==='patch')o.material.dispose();world.userData[k]=null;}});
 }
 function nearDetail(t){
@@ -1316,7 +1318,8 @@ function steelDetail(t){
   const wLeg=Math.min(.25,Math.max(.12,H*.006)), wMem=Math.min(.12,Math.max(.05,H*.0026));
   const loc=(x,y,z)=>{const dx=x-t.x,dz=z-t.z;return [dx*sa-dz*ca,y-t.y,dx*ca+dz*sa];};
   const atCorner=p=>{const hw=t.widthAt?t.widthAt(p[1])/2:0;return hw>0&&Math.abs(Math.abs(p[0])-hw)<hw*.06+.05&&Math.abs(Math.abs(p[2])-hw)<hw*.06+.05;};
-  const mesh=new T.InstancedMesh(ANGLE_GEO,new T.MeshLambertMaterial({color:0xffffff}),N);
+  hqEnv();
+  const mesh=new T.InstancedMesh(ANGLE_GEO,new T.MeshStandardMaterial({color:0xffffff,metalness:.55,roughness:.42,envMapIntensity:1.1}),N);
   const A=new T.Vector3(),B=new T.Vector3(),d=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3(),up=new T.Vector3(0,1,0),M=new T.Matrix4(),C=new T.Color();
   let n=0;
   for(let i=a0;i+5<a1;i+=6){
@@ -1330,11 +1333,62 @@ function steelDetail(t){
     // 주주재는 날개가 철탑 바깥을 보게
     if(leg){const out=new T.Vector3(A.x-t.x,0,A.z-t.z).normalize();if(u.dot(out)>0)u.negate();if(v.dot(out)>0)v.negate();}
     M.makeBasis(u.clone().multiplyScalar(w),v.clone().multiplyScalar(w),d.clone().multiplyScalar(len)).setPosition(A);
-    mesh.setMatrixAt(n,M); C.setRGB(col[i],col[i+1],col[i+2]); mesh.setColorAt(n,C); n++;
+    mesh.setMatrixAt(n,M); C.setRGB(col[i],col[i+1],col[i+2]);
+    {const mx=Math.max(C.r,C.g,C.b),mn=Math.min(C.r,C.g,C.b);if(mx-mn<.08&&mx<.8)C.copy(GALV);}   // 회색 강재 → 아연도금 은회색 (항공장애 도색은 그대로)
+    mesh.setColorAt(n,C); n++;
   }
   mesh.count=n; mesh.instanceMatrix.needsUpdate=true; if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
   world.add(mesh); world.userData.steelD=mesh;
+  hqLadder(t);
 }
+/* ---------- v21.121: 고급 철탑 (금속 재질 · 승탑 사다리 · 올려보기) ---------- */
+const GALV=new T.Color('#aeb6bb');
+let HQ_ENV=null;
+function hqEnv(){
+  if(HQ_ENV)return;
+  try{
+    const es=new T.Scene(), g=new T.SphereGeometry(100,32,16), p=g.attributes.position, c=[], tc=new T.Color();
+    const top=new T.Color('#8fb3d6'), hor=new T.Color('#eef2f4'), gnd=new T.Color('#4d5a45');
+    for(let i=0;i<p.count;i++){const y=p.getY(i)/100;if(y>=0)tc.copy(hor).lerp(top,Math.pow(y,.7));else tc.copy(hor).lerp(gnd,Math.min(1,-y*3));c.push(tc.r,tc.g,tc.b);}
+    g.setAttribute('color',new T.Float32BufferAttribute(c,3));
+    es.add(new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,side:T.BackSide})));
+    const pm=new T.PMREMGenerator(renderer); HQ_ENV=pm.fromScene(es,.02).texture; pm.dispose();
+    scene.environment=HQ_ENV;
+  }catch(e){console.warn('hqEnv',e);}
+}
+function hqLadder(t){
+  if(!t.W||!t.H)return;
+  const W=t.W, H=t.H, top=H*.95, rw=.22, step=.35, nR=Math.floor((top-2)/step);
+  const mat=new T.MeshStandardMaterial({color:GALV,metalness:.55,roughness:.45});
+  const grp=new T.Group(), up=new T.Vector3(0,1,0);
+  const rung=new T.InstancedMesh(new T.CylinderGeometry(.016,.016,rw*2,6),mat,nR), M=new T.Matrix4(), q=new T.Quaternion(), one=new T.Vector3(1,1,1), ps=new T.Vector3();
+  const side=new T.Vector3(...W([1,0,0])).sub(new T.Vector3(...W([0,0,0]))).normalize();
+  q.setFromUnitVectors(up,side);
+  for(let k=0;k<nR;k++){ps.set(...W([0,2+k*step,0]));M.compose(ps,q,one);rung.setMatrixAt(k,M);}
+  grp.add(rung);
+  [-rw,rw].forEach(x=>{const a=new T.Vector3(...W([x,1,0])),b=new T.Vector3(...W([x,top,0]));
+    const r=new T.Mesh(new T.CylinderGeometry(.03,.03,b.distanceTo(a),6),mat);r.position.copy(a).add(b).multiplyScalar(.5);grp.add(r);});
+  world.add(grp); world.userData.ladderD=grp;
+}
+let lookUp=null;
+function lookUpOff(fly){
+  if(!lookUp)return; controls.maxPolarAngle=lookUp.maxP; controls.minDistance=lookUp.minD; lookUp=null; hqBtnPaint();
+  if(fly&&selT){const [p,tg]=towerPose(selT);flyTo(p,tg);}
+}
+function lookUpOn(){
+  const t=selT; if(!t||!t.W)return;
+  lookUp={maxP:controls.maxPolarAngle,minD:controls.minDistance};
+  controls.maxPolarAngle=Math.PI*.9; controls.minDistance=3;
+  const off=(t.widthAt?t.widthAt(0)/2:5)+t.H*.32, c=t.W([t.H*.05,0,-off]);
+  let gy=t.y; try{gy=terrH(c[0],c[2]);}catch(e){}
+  const tg=t.W([0,t.H*.66,0]);
+  flyTo(new T.Vector3(c[0],Math.max(gy,t.y-3)+1.7,c[2]),new T.Vector3(...tg)); hqBtnPaint(); kick();
+}
+function hqBtnPaint(){const b=document.getElementById('hqLook');if(!b)return;b.hidden=!selT;b.textContent=lookUp?'↩ 보통 보기':'⬆ 올려보기';}
+(function(){const b=document.createElement('button');b.id='hqLook';b.hidden=true;b.type='button';
+  b.style.cssText='position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 64px);z-index:50;padding:10px 14px;border-radius:999px;border:0;background:#dd6a17;color:#fff;font:600 14px "IBM Plex Sans KR",sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+  b.addEventListener('click',()=>{lookUp?lookUpOff(true):lookUpOn();});document.body.appendChild(b);
+})();
 
 /* ---------- v20.6: 전체 선로 3D ----------
    · 순시 [도착]으로 위치가 찍힌 철탑이 2기 이상인 선로를 모두 한 지형(표고+항공사진) 위에 세움
@@ -2518,6 +2572,7 @@ function selectTower(t,openCard){
   updateMarker();
   if(!old||!t||old!==t) nearDetail(t);
   if(t||openCard) renderCard(); else card.hidden=true;
+  hqBtnPaint();
   // 철탑 선택을 닫아도 카메라는 보던 자리에 그대로 둠
   if(t){const [p,tg]=towerPose(t);flyTo(p,tg);}
 }
