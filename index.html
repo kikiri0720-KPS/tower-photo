@@ -1381,10 +1381,24 @@ function lookUpOn(){
   const t=selT; if(!t||!t.W)return;
   lookUp={maxP:controls.maxPolarAngle,minD:controls.minDistance};
   controls.maxPolarAngle=Math.PI*.9; controls.minDistance=3;
-  const off=(t.widthAt?t.widthAt(0)/2:5)+t.H*.32, c=t.W([t.H*.05,0,-off]);
-  let gy=t.y; try{gy=terrH(c[0],c[2]);}catch(e){}
-  const tg=t.W([0,t.H*.66,0]);
-  flyTo(new T.Vector3(c[0],Math.max(gy,t.y-3)+1.7,c[2]),new T.Vector3(...tg)); hqBtnPaint(); kick();
+  // v21.124: 상단·중단·하단 완금(애자련)과 가공지선까지 한 화면에 들어오도록 거리·각도를 계산
+  const ca=Math.cos(t.th||0), sa=Math.sin(t.th||0), H=t.H;
+  let yb=H*.6, yt=H*1.05, sx=H*.3;
+  const pts=[]; Object.values(t.attach||{}).forEach(a=>{[a.back,a.fwd].forEach(p=>{if(p)pts.push(p);});});
+  if(pts.length){yb=1e9;yt=-1e9;sx=0;
+    pts.forEach(p=>{const dx=p[0]-t.x,dz=p[2]-t.z,y=p[1]-t.y;yb=Math.min(yb,y);yt=Math.max(yt,y);sx=Math.max(sx,Math.abs(dx*sa-dz*ca));});
+    yb-=H*.04; yt+=Math.max(2,H*.04); sx+=2;}
+  const vf=camera.fov*Math.PI/180, hf=2*Math.atan(Math.tan(vf/2)*camera.aspect), half=(t.widthAt?t.widthAt(0)/2:5);
+  let D=half+H*.25, eh=1.7, c=null;
+  for(let k=0;k<80;k++){
+    c=t.W([0,0,-D]); let gy=t.y; try{gy=terrH(c[0],c[2]);}catch(e){} eh=Math.max(gy,t.y-3)+1.7-t.y;
+    const aT=Math.atan2(yt-eh,D), aB=Math.atan2(yb-eh,D), dist=Math.hypot(D,(yt+yb)/2-eh);
+    if(aT-aB<=vf*.88&&Math.atan2(sx,dist)<=hf/2*.9)break;
+    D+=H*.06;
+  }
+  const mid=(Math.atan2(yt-eh,D)+Math.atan2(yb-eh,D))/2;
+  const tg=t.W([0,eh+D*Math.tan(mid),0]);
+  flyTo(new T.Vector3(c[0],t.y+eh,c[2]),new T.Vector3(...tg)); hqBtnPaint(); kick();
 }
 function hqBtnPaint(){const b=document.getElementById('hqLook');if(!b)return;b.hidden=!selT;b.textContent=lookUp?'↩ 보통 보기':'⬆ 올려보기';}
 (function(){const b=document.createElement('button');b.id='hqLook';b.hidden=true;b.type='button';
