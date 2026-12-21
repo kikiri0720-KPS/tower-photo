@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#16181b">
 <title>송전선 접근경보 (중장비 기사용)</title>
 <style>
-/* 외물접촉 v21.111 — 중장비 기사용. 선로 전체 좌표는 받지 않고, 서버가 근처 경간 하나만 줌 */
+/* 외물접촉 v21.120 — 중장비 기사용. 앱을 안 열어도 백그라운드 감시(안드로이드 서비스) · 선로 전체 좌표는 받지 않고, 서버가 근처 경간 하나만 줌 */
 :root{--bg:#f6f6f3;--card:#fff;--ink:#16181b;--mut:#5b6168;--line:#d9dcdf;--yel:#ffcc00;--red:#d7261e;--grn:#1f8a4c;--blk:#16181b}
 @media(prefers-color-scheme:dark){:root{--bg:#121416;--card:#1c1f22;--ink:#eef0f2;--mut:#9aa3ab;--line:#2c3136}}
 *{box-sizing:border-box;min-width:0}
@@ -131,14 +131,20 @@ const $=id=>document.getElementById(id);
 // 안드로이드 앱(APK)일 때: 화면이 꺼져도 위치를 받고(백그라운드 위치), 알림은 휴대폰 알림으로
 const CP=(()=>{try{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()?C.Plugins:null;}catch(e){return null;}})();
 const BGEO=CP&&CP.BackgroundGeolocation, NOTI=CP&&CP.LocalNotifications;
-function notify(title,body){if(!NOTI)return;try{NOTI.schedule({notifications:[{id:Math.floor(Math.random()*2e9),title,body}]}).catch(()=>{});}catch(e){}}
+/* v21.120: 새 기사 앱(APK)은 앱을 열지 않아도 휴대폰 안에서 위치를 보고 알림·[장비 사용 예정] 버튼을 띄움 (OemulNative).
+   그 경우 화면은 열려 있을 때만 위치를 보고, 휴대폰 알림은 백그라운드 감시가 맡음 */
+const NAT=(()=>{try{return window.OemulNative||null;}catch(e){return null;}})();
+function notify(title,body){if(!NOTI||NAT)return;try{NOTI.schedule({notifications:[{id:Math.floor(Math.random()*2e9),title,body}]}).catch(()=>{});}catch(e){}}
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let TOKEN=ls.get('oemul-token');if(!TOKEN){TOKEN=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36)+Math.random().toString(36).slice(2));ls.set('oemul-token',TOKEN);}
 const S=Object.assign({eq:'',bm:40,ph:'',bl:25,be:50,sw:0},JSON.parse(ls.get('oemul-me')||'{}'));S.rp=0;   // 와이어는 따로 안 봄 (붐만)
 /* v21.107: 기사 정보·서명은 한 번 등록하면 계속 씀 — 화면 저장소 + 앱 안 파일 두 군데에 보관 */
 const FSP=(()=>{try{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins.Filesystem||null;}catch(e){return null;}})();
 function backup(){if(!FSP)return;try{FSP.writeFile({path:'oemul-profile.json',directory:'DATA',encoding:'utf8',data:JSON.stringify({me:ls.get('oemul-me'),sign:ls.get('oemul-sign'),setup:ls.get('oemul-setup')})}).catch(()=>{});}catch(e){}}
-const save=()=>{ls.set('oemul-me',JSON.stringify(S));backup();};
+function natSync(){if(!NAT)return;try{NAT.setProfile(JSON.stringify({url:SUPABASE_URL,key:SUPABASE_KEY,token:TOKEN,eq:S.eq||'',boom:+S.bm||0,phone:S.ph||'',name:S.nm||'',setup:ls.get('oemul-setup')?1:0}));}catch(e){}}
+const natPlan=on=>{if(!NAT)return;try{NAT.setPlanned(!!on,ST&&ST.pos?ST.pos[0]:0,ST&&ST.pos?ST.pos[1]:0);}catch(e){}};
+const natQuiet=()=>{if(!NAT)return;try{NAT.setQuiet(JSON.stringify((ST.quiet||[]).slice(-30)));}catch(e){}};
+const save=()=>{ls.set('oemul-me',JSON.stringify(S));backup();natSync();};
 /* v21.111: 장비 11종 (트럭형·무한궤도형) — 고르지 않으면 '미확인'으로 보내고, 3D 기별관리에서 직원이 종류를 정할 수 있음 */
 const EQN={crane:'이동식 크레인',cargo:'카고크레인',pump:'콘크리트 펌프카',lift:'고소작업차',ladder:'사다리차',auger:'오거크레인(천공기)',dump:'덤프트럭',exc:'굴착기',longexc:'롱붐 굴착기',angle:'앵글크레인',pile:'항타기'};
 const EQ_OPTS='<option value="">선택 안 함</option><optgroup label="트럭형">'+['crane','cargo','pump','lift','ladder','auger','dump'].map(k=>`<option value="${k}">${EQN[k]}</option>`).join('')+'</optgroup><optgroup label="무한궤도형">'+['exc','longexc','angle','pile'].map(k=>`<option value="${k}">${EQN[k]}</option>`).join('')+'</optgroup>';
@@ -149,6 +155,7 @@ const legal=kv=>{const vg=kv/Math.sqrt(3);return (300+(vg>50?Math.ceil((vg-50)/1
 
 // ---------- 상태 ----------
 const ST={pos:null,acc:null,test:false,span:null,spanAt:0,spanPos:null,anchor:null,since:0,stage:'idle',snooze:0,quiet:JSON.parse(ls.get('oemul-quiet')||'[]'),planned:ls.get('oemul-planned')==='1',snd:false,ac:null,lastDanger:0,res:null,dangerSent:false};
+if(NAT){try{if(NAT.isPlanned()){ST.planned=true;ls.set('oemul-planned','1');}const nq=JSON.parse(NAT.getQuiet()||'[]');if(nq.length>ST.quiet.length){ST.quiet=nq;ls.set('oemul-quiet',JSON.stringify(nq));}}catch(e){}}
 const NEAR_M=100;   // 이 거리(m) 안에 들어와야 '송전선로 근처'로 봄
 const mmss=s=>Math.floor(s/60)+'분 '+String(Math.floor(s%60)).padStart(2,'0')+'초';
 const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(x)));};
@@ -432,7 +439,7 @@ function showAlert(sec){
   try{navigator.vibrate&&navigator.vibrate([300,100,300]);}catch(e){}
   notify(`⚠ 근처에 ${sp.kv}kV 송전선로가 있어요`,`전선까지 약 ${Math.round(ST.res.h)}m · 작업하실 예정이면 앱을 열어 [작업 예정]을 눌러 주세요`);
   $('a1').onclick=planForm;
-  $('a2').onclick=()=>{if(ST.auto){ST.auto=false;report('done');}ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
+  $('a2').onclick=()=>{if(ST.auto){ST.auto=false;report('done');}ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));natQuiet();ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
   $('a3').onclick=()=>{ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
 }
 function planForm(){
@@ -449,7 +456,7 @@ function planForm(){
     S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
     const ok=await report('planned',$('pw').value,$('pt').value);
     if(!ok){$('pg').disabled=false;return;}
-    ST.planned=true;ls.set('oemul-planned','1');
+    ST.planned=true;ls.set('oemul-planned','1');natPlan(1);
     sheet(`<h3>✔ 관할 근무자에게 알렸어요</h3><p>이제 이 현장에서는 '근처에 송전선로' 알림을 다시 띄우지 않아요.</p><p>앱은 붐의 실제 위치를 모르니, <b>붐을 펴기 전에 아래 [미리 보기]로 안전하게 펼 수 있는 길이를 꼭 확인</b>하세요. 전선 ${M.leg.toFixed(1)}m 안으로는 절대 들어가면 안 돼요.</p><div class="btns"><button class="go" id="okc">📄 안전확인서 받기</button><button id="ok">확인</button></div>`);
     $('okc').onclick=showCert;
     $('ok').onclick=()=>{$('sh').hidden=true;};paint();dwell();pollMine();};
@@ -465,7 +472,7 @@ async function pollMine(){
   if(ST.demo){if(ST.planned)$('ackN').textContent='(예시) 관할 근무자 확인을 기다리는 중…';return;}
   if(!sb||!ST.planned)return;
   try{const {data}=await sb.rpc('oemul_mine',{p_token:TOKEN});
-    if(data&&data.status==='done'){ST.planned=false;ls.set('oemul-planned','');paint();}
+    if(data&&data.status==='done'){ST.planned=false;ls.set('oemul-planned','');natPlan(0);paint();}
     if(data&&data.ack_name)ST.ack={name:data.ack_name,at:data.ack_at};
     $('ackN').textContent=data&&data.ack_name?`✔ 관할 근무자 ${data.ack_name} 님이 확인했어요`:ST.planned?'관할 근무자 확인을 기다리는 중…':'';}catch(e){}
 }
@@ -585,12 +592,14 @@ function showCert(){
 }
 $('bCert').onclick=showCert;
 $('b3c').onclick=()=>{if(R3){R3.userMoved=false;frame3();}};
-$('bDone').onclick=async()=>{if(await report('done')){ST.planned=false;ls.set('oemul-planned','');ST.anchor=null;$('ackN').textContent='작업 끝을 알렸어요. 수고하셨습니다.';paint();}};
+$('bDone').onclick=async()=>{if(await report('done')){ST.planned=false;ls.set('oemul-planned','');natPlan(0);ST.anchor=null;$('ackN').textContent='작업 끝을 알렸어요. 수고하셨습니다.';paint();}};
 
 // ---------- 위치 ----------
 function onPos(la,ln,acc){if(ST.demo&&acc!==5)return;ST.pos=[la,ln];ST.acc=acc;fetchSpan();if(M){M=model();}refresh();try{dwell();}catch(e){}}
 function startGeo(){
-  if(BGEO){
+  if(NAT){try{NAT.requestPerms();}catch(e){}natSync();
+    setTimeout(()=>{try{if(!NAT.bgAllowed())toast('앱을 안 열어도 알림이 오려면 위치 권한을 [항상 허용]으로 바꿔 주세요');}catch(e){}},9000);}
+  if(BGEO&&!NAT){
     try{NOTI&&NOTI.requestPermissions().catch(()=>{});}catch(e){}
     try{BGEO.addWatcher({backgroundTitle:'송전선 접근경보',backgroundMessage:'송전선로 근처에 정차하면 알려 드려요',requestPermissions:true,stale:false,distanceFilter:10},(loc,err)=>{
       if(err){ST.geoErr=err.code==='NOT_AUTHORIZED'?'위치 권한이 꺼져 있어요 (설정 › 위치 › 항상 허용)':'위치를 찾지 못했어요';paint();
@@ -615,9 +624,9 @@ $('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln'
 /* v21.105: 시험 모드가 켜졌는지 보이게 — 보라색 띠, 시험 위치에 선로가 없으면 이유를 알려 줌, [시험 끝]으로 실제 GPS 복귀 */
 function startTest(la,ln){
   ST.demo=false;ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;ST.stage='idle';ST.snooze=0;ST.err='';
-  ST.planned=false;ls.set('oemul-planned','');            // 예전에 [작업 예정]을 눌러 둔 게 남아 있으면 시험 알림이 안 떴음
-  ST.quiet=ST.quiet.filter(q=>hav(q,[la,ln])>=50);ls.set('oemul-quiet',JSON.stringify(ST.quiet));   // 그 자리 [작업 아님]도 지움
-  if(!ls.get('oemul-setup'))ls.set('oemul-setup','1');   // 첫 화면 입력 전이면 정차 시간을 안 잼
+  ST.planned=false;ls.set('oemul-planned','');natPlan(0);            // 예전에 [작업 예정]을 눌러 둔 게 남아 있으면 시험 알림이 안 떴음
+  ST.quiet=ST.quiet.filter(q=>hav(q,[la,ln])>=50);ls.set('oemul-quiet',JSON.stringify(ST.quiet));natQuiet();   // 그 자리 [작업 아님]도 지움
+  if(!ls.get('oemul-setup'))ls.set('oemul-setup','1');natSync();   // 첫 화면 입력 전이면 정차 시간을 안 잼
   $('sh').hidden=true;$('testBar').hidden=false;$('testTx').textContent='🧪 시험 모드 · 서버에서 근처 선로 찾는 중…';
   if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true).then(testInfo);
   toast('시험 모드 켜짐: 정차 시간이 10배 빠르게 갑니다');
@@ -686,12 +695,12 @@ function firstRun(){if(ls.get('oemul-setup'))return;
   <label for="f3">내 연락처</label><input id="f3" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" value="${S.ph||''}">
   <div class="btns" style="margin-top:12px"><button class="go" id="f4">저장</button></div>`);
   $('f1').value=S.eq;
-  $('f4').onclick=()=>{S.nm=$('f0').value.trim().slice(0,20);S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');backup();load();refresh();signPad();};}
+  $('f4').onclick=()=>{S.nm=$('f0').value.trim().slice(0,20);S.eq=$('f1').value;const v=parseFloat($('f2').value);if(v>=3&&v<=80)S.bm=v;S.ph=$('f3').value.replace(/[^0-9-]/g,'').slice(0,20);save();ls.set('oemul-setup','1');natSync();backup();load();refresh();signPad();};}
 async function restore(){if(!FSP||ls.get('oemul-setup'))return false;
   try{const r=await FSP.readFile({path:'oemul-profile.json',directory:'DATA',encoding:'utf8'}),j=JSON.parse(r.data||'{}');
     if(j.me){ls.set('oemul-me',j.me);Object.assign(S,JSON.parse(j.me));}
     if(j.sign){ls.set('oemul-sign',j.sign);ST.signURL=j.sign;ST.signImg=new Image();ST.signImg.src=j.sign;}
-    if(j.setup){ls.set('oemul-setup','1');$('sh').hidden=true;load();signPrev();return true;}}catch(e){}
+    if(j.setup){ls.set('oemul-setup','1');natSync();$('sh').hidden=true;load();signPrev();return true;}}catch(e){}
   return false;}
 /* v21.106: 위치 기능에서 오류가 나도 버튼들이 살아 있도록 위치 시작을 맨 마지막에, 오류는 화면에 표시 */
 try{load();}catch(e){}try{signPrev();}catch(e){}try{paint();}catch(e){}try{pollMine();}catch(e){}

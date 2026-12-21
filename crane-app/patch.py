@@ -5,7 +5,7 @@ man = 'android/app/src/main/AndroidManifest.xml'
 s = open(man, encoding='utf-8').read()
 perms = ['ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','ACCESS_BACKGROUND_LOCATION',
          'FOREGROUND_SERVICE','FOREGROUND_SERVICE_LOCATION','POST_NOTIFICATIONS',
-         'WAKE_LOCK','VIBRATE','INTERNET','ACCESS_NETWORK_STATE']
+         'WAKE_LOCK','VIBRATE','INTERNET','ACCESS_NETWORK_STATE','RECEIVE_BOOT_COMPLETED']
 add = ''.join('    <uses-permission android:name="android.permission.%s" />\n' % p
               for p in perms if ('android.permission.%s"' % p) not in s)
 for p in ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']:
@@ -14,6 +14,19 @@ for p in ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']:
 s = s.replace('</manifest>', add + '</manifest>', 1)
 if 'requestLegacyExternalStorage' not in s:
     s = s.replace('<application', '<application android:requestLegacyExternalStorage="true"', 1)
+# 백그라운드 감시 서비스 · 알림 버튼 · 부팅 시 자동 시작
+comp = '''
+        <service android:name=".OemulService" android:exported="false" android:foregroundServiceType="location" />
+        <receiver android:name=".OemulActionReceiver" android:exported="false" />
+        <receiver android:name=".OemulBootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+'''
+if 'OemulService' not in s:
+    s = s.replace('</application>', comp + '    </application>', 1)
 open(man, 'w', encoding='utf-8').write(s)
 g = 'android/app/build.gradle'
 t = open(g, encoding='utf-8').read()
@@ -23,18 +36,54 @@ open(g, 'w', encoding='utf-8').write(t)
 for f in glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True):
     pkg = open(f, encoding='utf-8').read().split(';')[0]
     open(f, 'w', encoding='utf-8').write(pkg + """;
+import android.Manifest;
+import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import java.util.ArrayList;
 public class MainActivity extends BridgeActivity {
+  private boolean reloaded = false;
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
-    try { getBridge().getWebView().clearCache(true); getBridge().getWebView().getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE); } catch (Exception e) {}
+    try {
+      final WebView w = getBridge().getWebView();
+      w.clearCache(true); w.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+      w.addJavascriptInterface(new OemulBridge(this), "OemulNative");   // 화면 ↔ 백그라운드 감시 연결
+      w.postDelayed(() -> { try { w.evaluateJavascript("typeof window.OemulNative", v -> {
+        if (v != null && v.contains("undefined") && !reloaded) { reloaded = true; w.reload(); } }); } catch (Exception e) {} }, 5000);
+    } catch (Exception e) {}
+    OemulService.start(this);
+  }
+  @Override public void onResume() { super.onResume(); OemulService.appVisible = true; }
+  @Override public void onPause() { OemulService.appVisible = false; super.onPause(); }
+  static void askPerms(Activity a) {
+    if (Build.VERSION.SDK_INT < 23) return;
+    ArrayList<String> l = new ArrayList<>();
+    if (!OemulService.hasLoc(a)) { l.add(Manifest.permission.ACCESS_FINE_LOCATION); l.add(Manifest.permission.ACCESS_COARSE_LOCATION); }
+    if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) l.add("android.permission.POST_NOTIFICATIONS");
+    if (!l.isEmpty()) { a.requestPermissions(l.toArray(new String[0]), 901); return; }
+    if (Build.VERSION.SDK_INT >= 29 && a.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)
+      a.requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 902);   // '항상 허용'
+  }
+  @Override
+  public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    if (requestCode == 901 && OemulService.hasLoc(this)) askPerms(this);
+    OemulService.start(this);
   }
 }
 """)
-    print('MainActivity no-cache:', f)
+    print('MainActivity: no-cache + OemulNative bridge:', f)
+    # 백그라운드 감시(서비스·알림 버튼·부팅 시작) 자바 파일을 같은 패키지에 넣기
+    import shutil
+    for jf in glob.glob('native/*.java'):
+        shutil.copy(jf, os.path.dirname(f))
+        print('native:', os.path.basename(jf))
 print('patched; versionCode', build)
 # 앱 아이콘: 노란 바탕 크레인 (crane-app/res → 안드로이드 res)
 import shutil

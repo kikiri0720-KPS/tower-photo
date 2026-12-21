@@ -1,0 +1,261 @@
+package com.kps.oemul;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import androidx.core.app.NotificationCompat;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * 외물접촉 기사 앱 — 앱을 열지 않아도 동작하는 백그라운드 감시 (v21.120)
+ * 송전선로 100m 안에 10분(전선 바로 밑 30m 안은 3분) 넘게 서 있으면
+ * 관할 근무자에게 자동으로 알리고, 휴대폰 알림에 [장비 사용 예정] [작업 아님] 버튼을 띄움.
+ */
+public class OemulService extends Service implements LocationListener {
+    static final String CH_RUN = "oemul_run", CH_ALERT = "oemul_alert";
+    static final int ID_RUN = 7001, ID_ALERT = 7002;
+    static final String AUTO_WORK = "정차 10분 자동 감지";
+    static volatile boolean appVisible = false;
+
+    private LocationManager lm;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private volatile Location last;
+    private boolean hasAnchor = false, spanTried = false, alerted = false;
+    private double aLat, aLng;
+    private long since;
+    private volatile JSONObject span;
+    private volatile boolean autoSent = false;
+
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("oemul", MODE_PRIVATE); }
+
+    static boolean hasLoc(Context c) {
+        return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public static void start(Context c) {
+        try {
+            if (!hasLoc(c) || !prefs(c).getBoolean("setup", false)) return;
+            Intent i = new Intent(c, OemulService.class);
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+        } catch (Exception e) { /* 백그라운드 시작이 막히면 다음에 앱을 열 때 시작 */ }
+    }
+
+    static void channels(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
+        NotificationChannel run = new NotificationChannel(CH_RUN, "송전선 근처 감시 중", NotificationManager.IMPORTANCE_MIN);
+        run.setShowBadge(false);
+        nm.createNotificationChannel(run);
+        NotificationChannel al = new NotificationChannel(CH_ALERT, "송전선로 근처 경보", NotificationManager.IMPORTANCE_HIGH);
+        al.enableVibration(true);
+        al.setVibrationPattern(new long[]{0, 400, 150, 400, 150, 400});
+        nm.createNotificationChannel(al);
+    }
+
+    static PendingIntent openApp(Context c) {
+        Intent i = new Intent(c, MainActivity.class);
+        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(c, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        channels(this);
+        Notification n = new NotificationCompat.Builder(this, CH_RUN)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("송전선 접근경보")
+            .setContentText("송전선로 근처에 정차하면 알려 드려요")
+            .setOngoing(true).setContentIntent(openApp(this))
+            .setPriority(NotificationCompat.PRIORITY_MIN).build();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID_RUN, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            else startForeground(ID_RUN, n);
+        } catch (Exception e) { stopSelf(); return; }
+        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 15000, 5, this, Looper.getMainLooper()); } catch (Exception e) { }
+        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20000, 5, this, Looper.getMainLooper()); } catch (Exception e) { }
+        h.postDelayed(tick, 20000);
+    }
+
+    private final Runnable tick = new Runnable() { public void run() { try { check(); } catch (Exception e) { } h.postDelayed(this, 20000); } };
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_STICKY; }
+    @Override public IBinder onBind(Intent intent) { return null; }
+    @Override public void onDestroy() { h.removeCallbacks(tick); try { if (lm != null) lm.removeUpdates(this); } catch (Exception e) { } super.onDestroy(); }
+
+    @Override public void onLocationChanged(Location loc) {
+        if (loc == null) return;
+        if (loc.hasAccuracy() && loc.getAccuracy() > 150) return;
+        Location p = last;
+        if (p != null && LocationManager.NETWORK_PROVIDER.equals(loc.getProvider()) && LocationManager.GPS_PROVIDER.equals(p.getProvider())
+            && loc.getTime() - p.getTime() < 60000) return;   // GPS가 살아 있으면 덜 정확한 통신망 위치는 무시
+        last = loc;
+        try { check(); } catch (Exception e) { }
+    }
+    @Override public void onStatusChanged(String p, int s, Bundle b) { }
+    @Override public void onProviderEnabled(String p) { }
+    @Override public void onProviderDisabled(String p) { }
+
+    static double dist(double la1, double ln1, double la2, double ln2) {
+        float[] r = new float[1];
+        Location.distanceBetween(la1, ln1, la2, ln2, r);
+        return r[0];
+    }
+
+    static boolean quietHere(SharedPreferences p, double la, double ln) {
+        try {
+            JSONArray q = new JSONArray(p.getString("quiet", "[]"));
+            for (int i = 0; i < q.length(); i++) {
+                JSONArray a = q.getJSONArray(i);
+                if (dist(a.getDouble(0), a.getDouble(1), la, ln) < 50) return true;
+            }
+        } catch (Exception e) { }
+        return false;
+    }
+
+    private void check() {
+        SharedPreferences p = prefs(this);
+        Location loc = last;
+        if (loc == null || !p.getBoolean("setup", false)) return;
+        double la = loc.getLatitude(), ln = loc.getLongitude();
+        p.edit().putString("lat", String.valueOf(la)).putString("lng", String.valueOf(ln))
+            .putFloat("acc", loc.hasAccuracy() ? loc.getAccuracy() : 0f).apply();
+        long now = System.currentTimeMillis();
+        if (!hasAnchor || dist(aLat, aLng, la, ln) > 25) {         // 움직였으면 새로 잼
+            if (autoSent) { autoSent = false; final SharedPreferences fp = p; new Thread(() -> report(this, fp, "done", "")).start(); }
+            hasAnchor = true; aLat = la; aLng = ln; since = now; span = null; spanTried = false; alerted = false;
+            p.edit().putString("aLat", String.valueOf(la)).putString("aLng", String.valueOf(ln)).apply();
+            return;
+        }
+        if (p.getBoolean("planned", false)) {                     // [작업 예정]을 알린 현장이면 다시 안 띄움
+            double pl = Double.parseDouble(p.getString("pLat", "0")), pn = Double.parseDouble(p.getString("pLng", "0"));
+            if (dist(pl, pn, la, ln) < 300) return;
+            p.edit().putBoolean("planned", false).apply();         // 현장에서 멀리 벗어나면 다음 현장을 위해 풀어 둠
+        }
+        if (quietHere(p, la, ln)) return;
+        long sec = (now - since) / 1000;
+        if (sec < 60) return;                                     // 지나가는 중엔 서버에 묻지도 않음
+        if (!spanTried) {
+            spanTried = true;
+            final double qla = la, qln = ln;
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject().put("p_lat", qla).put("p_lng", qln);
+                    String r = rpc(prefs(this), "oemul_span", b);
+                    JSONObject j = new JSONObject(r);
+                    if (j.optBoolean("near", false)) span = j; else span = null;
+                } catch (Exception e) { spanTried = false; }      // 통신 실패면 다음 차례에 다시
+            }).start();
+            return;
+        }
+        JSONObject sp = span;
+        if (sp == null || alerted) return;
+        double d = sp.optDouble("dist", 99);
+        long lim = (d <= 30 ? 3 : 10) * 60;
+        if (sec < lim) return;
+        alerted = true;
+        p.edit().putString("spanName", sp.optString("line_name", "송전선로")).putInt("kv", sp.optInt("kv", 154))
+            .putFloat("dist", (float) d).putString("aLat", String.valueOf(aLat)).putString("aLng", String.valueOf(aLng)).apply();
+        if (!appVisible) showAlert(this, sp.optInt("kv", 154), d, sec);
+        new Thread(() -> { if (report(this, prefs(this), "planned", AUTO_WORK)) autoSent = true; }).start();
+    }
+
+    static void showAlert(Context c, int kv, double d, long sec) {
+        channels(c);
+        Intent plan = new Intent(c, OemulActionReceiver.class).setAction(OemulActionReceiver.PLAN);
+        Intent quiet = new Intent(c, OemulActionReceiver.class).setAction(OemulActionReceiver.QUIET);
+        int fl = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        String body = "이곳에 " + (sec / 60) + "분째 서 있어요. 전선까지 수평 약 " + Math.round(d) + "m · "
+            + "장비를 쓸 예정이면 [장비 사용 예정]을 눌러 주세요. 관할 근무자에게 바로 알려요.";
+        Notification n = new NotificationCompat.Builder(c, CH_ALERT)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("⚠ 근처에 " + kv + "kV 송전선로가 있어요")
+            .setContentText("장비를 쓸 예정이면 [장비 사용 예정]을 눌러 주세요")
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(false).setContentIntent(openApp(c))
+            .setVibrate(new long[]{0, 400, 150, 400, 150, 400})
+            .addAction(0, "장비 사용 예정", PendingIntent.getBroadcast(c, 11, plan, fl))
+            .addAction(0, "작업 아님", PendingIntent.getBroadcast(c, 12, quiet, fl))
+            .build();
+        try { ((NotificationManager) c.getSystemService(NOTIFICATION_SERVICE)).notify(ID_ALERT, n); } catch (Exception e) { }
+    }
+
+    static void info(Context c, String title, String body) {
+        channels(c);
+        Notification n = new NotificationCompat.Builder(c, CH_ALERT)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(title).setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT).setOnlyAlertOnce(true)
+            .setAutoCancel(true).setContentIntent(openApp(c)).build();
+        try { ((NotificationManager) c.getSystemService(NOTIFICATION_SERVICE)).notify(ID_ALERT, n); } catch (Exception e) { }
+    }
+
+    /** 서버 함수 호출 (로그인 없이, 공개 키) */
+    static String rpc(SharedPreferences p, String fn, JSONObject body) throws Exception {
+        String base = p.getString("url", ""), key = p.getString("key", "");
+        if (base.isEmpty() || key.isEmpty()) throw new Exception("no server");
+        HttpURLConnection c = (HttpURLConnection) new URL(base + "/rest/v1/rpc/" + fn).openConnection();
+        c.setRequestMethod("POST");
+        c.setConnectTimeout(15000); c.setReadTimeout(15000);
+        c.setRequestProperty("apikey", key);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setDoOutput(true);
+        OutputStream os = c.getOutputStream();
+        os.write(body.toString().getBytes("UTF-8")); os.close();
+        int code = c.getResponseCode();
+        InputStream is = code < 400 ? c.getInputStream() : c.getErrorStream();
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096]; int k;
+        if (is != null) { while ((k = is.read(buf)) > 0) bo.write(buf, 0, k); is.close(); }
+        c.disconnect();
+        String s = bo.toString("UTF-8");
+        if (code >= 400) throw new Exception("HTTP " + code + " " + s);
+        return s;
+    }
+
+    /** oemul_report 호출 — 앱 화면(crane.html)과 같은 서버 함수, 같은 기기 표식 */
+    static boolean report(Context ctx, SharedPreferences p, String status, String work) {
+        try {
+            String tok = p.getString("token", "");
+            if (tok.length() < 16) return false;
+            double la = Double.parseDouble(p.getString("aLat", p.getString("lat", "0")));
+            double ln = Double.parseDouble(p.getString("aLng", p.getString("lng", "0")));
+            float boom = p.getFloat("boom", 0f);
+            String eq = p.getString("eq", "");
+            JSONObject b = new JSONObject()
+                .put("p_token", tok).put("p_eq", eq.isEmpty() ? "unknown" : eq)
+                .put("p_boom", boom > 0 ? (Object) boom : JSONObject.NULL)
+                .put("p_lat", la).put("p_lng", ln).put("p_acc", (double) p.getFloat("acc", 0f))
+                .put("p_work", work == null ? "" : work).put("p_dur", "")
+                .put("p_phone", p.getString("phone", "")).put("p_status", status)
+                .put("p_clear", JSONObject.NULL);
+            rpc(p, "oemul_report", b);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+}
