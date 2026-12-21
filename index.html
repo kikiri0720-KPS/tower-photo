@@ -3679,11 +3679,11 @@ setInterval(()=>{
   o.visible=q.inside;o.position.set(q.x,q.y,q.z);   // v21.21: 지도 밖(다른 지역)이면 파란 표시를 숨김
   o.userData.mk.scale.setScalar(Math.min(25,Math.max(1,camera.position.distanceTo(o.position)/700)));
   o.userData.acc.scale.setScalar(Math.max(5,Math.min(2000,MYP.acc||5)));
-  const ready=(typeof cloudReady==='undefined'||cloudReady||performance.now()>8000)&&!selT&&!play;
+  const ready=(typeof cloudReady==='undefined'||cloudReady||performance.now()>3000)&&!selT&&!play;
   // 앱을 켜고: 정확한 위치(25m 안)가 잡히면 그 자리로 · 12초가 지나도 100m 안쪽이면 그 자리로
   // v21.24: 오차가 100m 넘으면(대략적인 위치 · 기지국 위치) 화면을 옮기지 않고 알려 줌 → 나중에 정확해지면 자동으로 이동
   if(MYP.first&&ready&&MYP.pos){
-    const late=Date.now()-MYP.t0>6000;
+    const late=Date.now()-MYP.t0>3000;
     if((MYP.acc<=FIRST_ACC||MYP.stale)&&(!late||!MYP.userMoved)){MYP.first=false;meGo(true);return;}
     if(late&&MYP.acc<=BAD_ACC&&!MYP.userMoved){MYP.first=false;meGo(true);return;}
     if(late&&MYP.acc>BAD_ACC&&!MYP.warned){MYP.warned=true;say('📍 위치 오차가 너무 커서(약 '+accM(MYP.acc)+') 화면을 옮기지 않았어요. '+ACC_HELP+' 정확한 위치가 잡히면 자동으로 이동해요.',true);}
