@@ -1388,8 +1388,8 @@ function lookUpOn(){
 }
 function hqBtnPaint(){const b=document.getElementById('hqLook');if(!b)return;b.hidden=!selT;b.textContent=lookUp?'↩ 보통 보기':'⬆ 올려보기';}
 (function(){const b=document.createElement('button');b.id='hqLook';b.hidden=true;b.type='button';
-  b.style.cssText='position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 64px);z-index:50;padding:10px 14px;border-radius:999px;border:0;background:#dd6a17;color:#fff;font:600 14px "IBM Plex Sans KR",sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25)';
-  b.addEventListener('click',()=>{lookUp?lookUpOff(true):lookUpOn();});document.body.appendChild(b);
+  b.style.cssText='position:absolute;right:12px;top:42%;z-index:5;padding:10px 14px;border-radius:999px;border:0;background:#dd6a17;color:#fff;font:600 14px "IBM Plex Sans KR",sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+  b.addEventListener('click',()=>{lookUp?lookUpOff(true):lookUpOn();});host.appendChild(b);
 })();
 
 /* ---------- v20.6: 전체 선로 3D ----------
@@ -2186,7 +2186,7 @@ function renderCard(){
       </div>
       <div class="field"><label for="fForm">철탑 형</label><div class="unit" data-unit="형"><input id="fForm" type="text" placeholder="예: A, B, SA, D" value="${esc(stripForm(t.d.form))}"></div></div>
       <div class="field"><span class="lb">애자련 · 회선별 ${t.tension?'전원/부하':'현수'} · 련 수 · 련당 애자 개수</span>
-        ${[1,2].map(i=>(t.tension?['S','L']:['S']).map(sd=>`<div class="renrow"><span class="lb">#${i} ${t.tension?(sd==='S'?'전원':'부하'):'현수'}</span>${segHTML('data-ren'+i+sd,l.kv>=700?[0,1,2,3]:[0,1,2],renOf(t.d,i,sd),v=>v===0?'-':v+'련')}<div class="unit" data-unit="개"><input data-insq="${i}${sd}" type="number" inputmode="numeric" min="0" max="999" step="1" aria-label="#${i} 련당 애자 개수" value="${t.d['insQ'+i+sd]>0?t.d['insQ'+i+sd]:''}"></div></div>`).join('')).join('')}
+        ${[1,2].map(i=>(t.tension?['S','L']:['S']).map(sd=>`<div class="renrow"><span class="lb">#${i} ${t.tension?(sd==='S'?'전원':'부하'):'현수'}</span>${segHTML('data-ren'+i+sd,l.kv>=700?[1,2,3]:[1,2],renOf(t.d,i,sd),v=>v+'련')}<div class="unit" data-unit="개"><input data-insq="${i}${sd}" type="number" inputmode="numeric" min="0" max="999" step="1" aria-label="#${i} 련당 애자 개수" value="${t.d['insQ'+i+sd]>0?t.d['insQ'+i+sd]:''}"></div></div>`).join('')).join('')}
         ${[1,2].some(i=>t.d['insT'+i]||t.d['insD'+i])?`<span class="lb" style="font-size:12px">엑셀 ${[1,2].map(i=>`#${i} ${esc(t.d['insT'+i]||'')} ${esc((t.d['insD'+i]||'').replace(/^상별 \d+개 ?(\([^)]*\) )?· ?/,''))}`).join(' · ')}</span>`:''}</div>
       ${t.tension||[1,2].some(i=>+t.d['supR'+i]>0)?`<div class="field"><span class="lb">지지애자 · 회선별 (2련 = 전원·부하, 3련 = 전원·중앙·부하) · 련당 애자 개수</span>
         ${[1,2].map(i=>{const r=+t.d['supR'+i]||0,pos=r===1?[['C','지지']]:r===2?[['S','전원'],['L','부하']]:r>=3?[['S','전원'],['C','중앙'],['L','부하']]:[];
@@ -2410,7 +2410,7 @@ function renderCard(){
     if(dg<0||dg>90||mn<0||mn>59){bad('각도는 0~90도, 분은 0~59로 입력해 주세요.');return;}
     t.d.angDeg=dg+mn/60; save(); build();};
     q('#fAngD').addEventListener('change',angIn); q('#fAngM').addEventListener('change',angIn);}
-  [1,2].forEach(i=>['S','L'].forEach(sd=>card.querySelectorAll('[data-ren'+i+sd+']').forEach(b=>b.addEventListener('click',()=>{const v=+b.getAttribute('data-ren'+i+sd);if(v)t.d['ren'+i+sd]=v;else delete t.d['ren'+i+sd];delete t.d['ren'+i];save();build();renderCard();}))));   // v21.63
+  [1,2].forEach(i=>['S','L'].forEach(sd=>card.querySelectorAll('[data-ren'+i+sd+']').forEach(b=>b.addEventListener('click',()=>{const v=+b.getAttribute('data-ren'+i+sd);if(v&&renOf(t.d,i,sd)!==v)t.d['ren'+i+sd]=v;else delete t.d['ren'+i+sd];delete t.d['ren'+i];save();build();renderCard();}))));   // v21.63
   [1,2].forEach(i=>card.querySelectorAll('[data-supr'+i+']').forEach(b=>b.addEventListener('click',()=>{const v=+b.getAttribute('data-supr'+i);   // v21.64: 지지애자 련 수
     if(v)t.d['supR'+i]=v;else{delete t.d['supR'+i];['S','C','L'].forEach(k=>delete t.d['supQ'+i+k]);}
     if([1,2].some(k=>+t.d['supR'+k]>0)){t.d.sup=t.d.sup||{};t.d.sup.insulator=true;t.d.sup.insulator_year=true;}
