@@ -1894,7 +1894,8 @@ function build(){
       const sk=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,10),new T.MeshLambertMaterial({color:0x5c6266}),EXTRA.arrs.length*5);let k2=0;
       EXTRA.arrs.forEach(a=>{dir.subVectors(a.b,a.a);const len=dir.length();dir.normalize();q.setFromUnitVectors(up,dir);for(let j=0;j<5;j++){ps.copy(a.a).addScaledVector(dir,len*(j+.5)/5);sc.set(a.r*2.2,len*.03,a.r*2.2);m4.compose(ps,q,sc);sk.setMatrixAt(k2++,m4);}});world.add(sk);}
     // 댐퍼(스톡브리지): 전선 아래 아령 모양
-    if(EXTRA.dmps.length){const dm=new T.InstancedMesh(new T.CylinderGeometry(.14,.14,1.1,8),new T.MeshLambertMaterial({color:0x555b60}),EXTRA.dmps.length);const xx=new T.Vector3(1,0,0);
+    // v21.128: 멀리서 보는 큰 원통 댐퍼 표시는 그리지 않음 (철탑을 고르면 실제 모양 댐퍼만)
+    if(false&&EXTRA.dmps.length){const dm=new T.InstancedMesh(new T.CylinderGeometry(.14,.14,1.1,8),new T.MeshLambertMaterial({color:0x555b60}),EXTRA.dmps.length);const xx=new T.Vector3(1,0,0);
       EXTRA.dmps.forEach((d,i)=>{q.setFromAxisAngle(up,-d.h);const q2=new T.Quaternion().setFromUnitVectors(up,xx);q.multiply(q2);ps.set(d.p[0],d.p[1]-.45,d.p[2]);sc.set(1,1,1);m4.compose(ps,q,sc);dm.setMatrixAt(i,m4);});world.add(dm);
       dm.userData.tids=EXTRA.dmps.map(d=>d.tid);world.userData.dmpIM=dm;}   // v21.127: 고른 철탑은 실제 댐퍼만 보이게 (멀리서 보는 큰 원통은 숨김)
     // 기초 받침
