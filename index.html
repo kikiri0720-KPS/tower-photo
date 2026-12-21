@@ -2562,8 +2562,8 @@ function updateDetail(){
       k++;
     }
     mA.count=k; mB.count=k; [mA,mB].forEach(m=>{if(m.instanceColor)m.instanceColor.needsUpdate=true;g.add(m);});
-    // 이음판 + 볼트
-    const J=t.joints||[], pl=Math.max(.45,t.H*.012);
+    // 이음판 + 볼트 — v21.129: 네모난 이음판·볼트는 그리지 않음
+    const J=[], pl=Math.max(.45,t.H*.012);
     const gm=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshLambertMaterial({color:0x8d969c}),J.length);
     const bm=new T.InstancedMesh(new T.SphereGeometry(1,6,4),new T.MeshLambertMaterial({color:0x3e4448}),J.length*4);
     let kb=0; q.setFromAxisAngle(up,-(t.th||0));
