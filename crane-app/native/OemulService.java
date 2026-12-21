@@ -46,7 +46,8 @@ public class OemulService extends Service implements LocationListener {
     private double aLat, aLng;
     private long since;
     private volatile JSONObject span;
-    private volatile boolean autoSent = false;
+    private volatile boolean autoSent = false, netErr = false;
+    private volatile long spanAt = 0;
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("oemul", MODE_PRIVATE); }
 
@@ -66,7 +67,7 @@ public class OemulService extends Service implements LocationListener {
     static void channels(Context c) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
-        NotificationChannel run = new NotificationChannel(CH_RUN, "송전선 근처 감시 중", NotificationManager.IMPORTANCE_MIN);
+        NotificationChannel run = new NotificationChannel(CH_RUN, "송전선 근처 감시 중", NotificationManager.IMPORTANCE_LOW);
         run.setShowBadge(false);
         nm.createNotificationChannel(run);
         NotificationChannel al = new NotificationChannel(CH_ALERT, "송전선로 근처 경보", NotificationManager.IMPORTANCE_HIGH);
@@ -74,6 +75,23 @@ public class OemulService extends Service implements LocationListener {
         al.setVibrationPattern(new long[]{0, 400, 150, 400, 150, 400});
         nm.createNotificationChannel(al);
     }
+
+    private String lastStatus = "";
+    private void status(String text) {
+        if (text.equals(lastStatus)) return;
+        lastStatus = text;
+        try {
+            Notification n = new NotificationCompat.Builder(this, CH_RUN)
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("송전선 접근경보 · 감시 중")
+                .setContentText(text)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+                .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openApp(this))
+                .setPriority(NotificationCompat.PRIORITY_LOW).build();
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(ID_RUN, n);
+        } catch (Exception e) { }
+    }
+    static String hhmm() { return new java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA).format(new java.util.Date()); }
 
     static PendingIntent openApp(Context c) {
         Intent i = new Intent(c, MainActivity.class);
@@ -87,9 +105,9 @@ public class OemulService extends Service implements LocationListener {
         Notification n = new NotificationCompat.Builder(this, CH_RUN)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("송전선 접근경보")
-            .setContentText("송전선로 근처에 정차하면 알려 드려요")
+            .setContentText("위치를 찾는 중…")
             .setOngoing(true).setContentIntent(openApp(this))
-            .setPriority(NotificationCompat.PRIORITY_MIN).build();
+            .setPriority(NotificationCompat.PRIORITY_LOW).build();
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID_RUN, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
             else startForeground(ID_RUN, n);
@@ -139,26 +157,30 @@ public class OemulService extends Service implements LocationListener {
     private void check() {
         SharedPreferences p = prefs(this);
         Location loc = last;
-        if (loc == null || !p.getBoolean("setup", false)) return;
+        if (!p.getBoolean("setup", false)) { status("앱을 한 번 열어 기사 정보를 저장해 주세요"); return; }
+        if (loc == null) { status("위치를 찾는 중… (위치 권한 '항상 허용'·GPS 켜짐 확인)"); return; }
         double la = loc.getLatitude(), ln = loc.getLongitude();
         p.edit().putString("lat", String.valueOf(la)).putString("lng", String.valueOf(ln))
             .putFloat("acc", loc.hasAccuracy() ? loc.getAccuracy() : 0f).apply();
         long now = System.currentTimeMillis();
-        if (!hasAnchor || dist(aLat, aLng, la, ln) > 25) {         // 움직였으면 새로 잼
+        double moveLim = Math.max(30, Math.min(120, (loc.hasAccuracy() ? loc.getAccuracy() : 30) * 1.5));
+        if (!hasAnchor || dist(aLat, aLng, la, ln) > moveLim) {   // 움직였으면 새로 잼 (위치 오차만큼은 흔들려도 정차로 봄)
             if (autoSent) { autoSent = false; final SharedPreferences fp = p; new Thread(() -> report(this, fp, "done", "")).start(); }
-            hasAnchor = true; aLat = la; aLng = ln; since = now; span = null; spanTried = false; alerted = false;
+            hasAnchor = true; aLat = la; aLng = ln; since = now; span = null; spanTried = false; alerted = false; spanAt = 0;
             p.edit().putString("aLat", String.valueOf(la)).putString("aLng", String.valueOf(ln)).apply();
+            status("이동 중 · " + hhmm() + " 위치 확인 (정차하면 근처 선로를 확인해요)");
             return;
         }
         if (p.getBoolean("planned", false)) {                     // [작업 예정]을 알린 현장이면 다시 안 띄움
             double pl = Double.parseDouble(p.getString("pLat", "0")), pn = Double.parseDouble(p.getString("pLng", "0"));
-            if (dist(pl, pn, la, ln) < 300) return;
+            if (dist(pl, pn, la, ln) < 300) { status("작업 예정을 알린 현장이에요 · 이 근처에선 다시 알리지 않아요"); return; }
             p.edit().putBoolean("planned", false).apply();         // 현장에서 멀리 벗어나면 다음 현장을 위해 풀어 둠
         }
-        if (quietHere(p, la, ln)) return;
+        if (quietHere(p, la, ln)) { status("[작업 아님]으로 표시한 자리예요"); return; }
         long sec = (now - since) / 1000;
-        if (sec < 60) return;                                     // 지나가는 중엔 서버에 묻지도 않음
+        if (sec < 60) { status("정차 확인 중 · " + hhmm()); return; }   // 지나가는 중엔 서버에 묻지도 않음
         if (!spanTried) {
+            if (netErr) { netErr = false; status("서버에 연결하지 못했어요 · 다시 시도 중 (인터넷 확인)"); }
             spanTried = true;
             final double qla = la, qln = ln;
             new Thread(() -> {
@@ -166,16 +188,24 @@ public class OemulService extends Service implements LocationListener {
                     JSONObject b = new JSONObject().put("p_lat", qla).put("p_lng", qln);
                     String r = rpc(prefs(this), "oemul_span", b);
                     JSONObject j = new JSONObject(r);
-                    if (j.optBoolean("near", false)) span = j; else span = null;
-                } catch (Exception e) { spanTried = false; }      // 통신 실패면 다음 차례에 다시
+                    if (j.optBoolean("near", false)) span = j; else { span = null; spanAt = System.currentTimeMillis(); }
+                } catch (Exception e) { spanTried = false; netErr = true; }      // 통신 실패면 다음 차례에 다시
             }).start();
             return;
         }
         JSONObject sp = span;
-        if (sp == null || alerted) return;
+        if (sp == null) {
+            if (netErr) { netErr = false; status("서버에 연결하지 못했어요 · 인터넷을 확인해 주세요"); }
+            else if (spanAt == 0) status("근처에 송전선로가 있는지 확인 중…");
+            else status("근처 100m 안에 송전선로 없음 · " + hhmm() + " 확인");
+            if (spanAt > 0 && now - spanAt > 5 * 60000) { spanTried = false; spanAt = 0; }   // 5분마다 다시 확인
+            return;
+        }
         double d = sp.optDouble("dist", 99);
         long lim = (d <= 30 ? 3 : 10) * 60;
-        if (sec < lim) return;
+        String nm = sp.optString("line_name", "송전선로");
+        if (alerted) { status("⚠ " + nm + " 근처 · 전선까지 " + Math.round(d) + "m · 알림을 보냈어요"); return; }
+        if (sec < lim) { status("⚡ " + nm + " 인식 · 전선까지 " + Math.round(d) + "m · " + ((lim - sec) / 60 + 1) + "분 더 서 있으면 알려요"); return; }
         alerted = true;
         p.edit().putString("spanName", sp.optString("line_name", "송전선로")).putInt("kv", sp.optInt("kv", 154))
             .putFloat("dist", (float) d).putString("aLat", String.valueOf(aLat)).putString("aLng", String.valueOf(aLng)).apply();
