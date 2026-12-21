@@ -114,7 +114,7 @@ details.card>summary{font-size:16px}
       <button id="bDemo" class="go" style="width:100%;margin-top:8px">서버 없이 예시 경간으로 보기</button>
     </div>
     <p class="note">위치는 근처에 선로가 있는지 확인할 때, 송전선로 근처에 정해진 시간(10분, 전선 바로 밑은 3분) 넘게 서 있을 때, [작업 예정]을 눌렀을 때만 관할 전력지사로 갑니다.</p>
-    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.112</p>
+    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.120 <span id="natV"></span></p>
   </details>
 </div>
 <div class="sheet" id="sh" hidden></div>
@@ -155,6 +155,7 @@ const legal=kv=>{const vg=kv/Math.sqrt(3);return (300+(vg>50?Math.ceil((vg-50)/1
 
 // ---------- 상태 ----------
 const ST={pos:null,acc:null,test:false,span:null,spanAt:0,spanPos:null,anchor:null,since:0,stage:'idle',snooze:0,quiet:JSON.parse(ls.get('oemul-quiet')||'[]'),planned:ls.get('oemul-planned')==='1',snd:false,ac:null,lastDanger:0,res:null,dangerSent:false};
+try{$('natV').textContent=NAT?(NAT.bgAllowed()?'· 앱 안 열어도 감시 켜짐 ✔':'· 감시 대기 (위치 [항상 허용] 필요)'):(CP?'· 예전 앱 (새 APK를 받으면 앱 안 열어도 알림)':'');}catch(e){}
 if(NAT){try{if(NAT.isPlanned()){ST.planned=true;ls.set('oemul-planned','1');}const nq=JSON.parse(NAT.getQuiet()||'[]');if(nq.length>ST.quiet.length){ST.quiet=nq;ls.set('oemul-quiet',JSON.stringify(nq));}}catch(e){}}
 const NEAR_M=100;   // 이 거리(m) 안에 들어와야 '송전선로 근처'로 봄
 const mmss=s=>Math.floor(s/60)+'분 '+String(Math.floor(s%60)).padStart(2,'0')+'초';
