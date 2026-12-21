@@ -29,12 +29,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * 외물접촉 기사 앱 — 앱을 열지 않아도 동작하는 백그라운드 감시 (v21.120)
+ * 외물접촉 기사 앱 — 앱을 열지 않아도 동작하는 백그라운드 감시 (v21.121)
  * 송전선로 100m 안에 10분(전선 바로 밑 30m 안은 3분) 넘게 서 있으면
  * 관할 근무자에게 자동으로 알리고, 휴대폰 알림에 [장비 사용 예정] [작업 아님] 버튼을 띄움.
  */
 public class OemulService extends Service implements LocationListener {
-    static final String CH_RUN = "oemul_run", CH_ALERT = "oemul_alert";
+    static final String CH_RUN = "oemul_run_min", CH_ALERT = "oemul_alert";   // 감시 채널을 새 이름으로: 예전 채널 설정이 남아 알림이 떠 보이던 문제
+    static final String IDLE = "감시 중 · 송전선로 100m 안에서 멈출 때만 알려요";
     static final int ID_RUN = 7001, ID_ALERT = 7002;
     static final String AUTO_WORK = "정차 10분 자동 감지";
     static volatile boolean appVisible = false;
@@ -67,8 +68,9 @@ public class OemulService extends Service implements LocationListener {
     static void channels(Context c) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
-        NotificationChannel run = new NotificationChannel(CH_RUN, "송전선 근처 감시 중", NotificationManager.IMPORTANCE_LOW);
-        run.setShowBadge(false);
+        try { nm.deleteNotificationChannel("oemul_run"); } catch (Exception e) { }
+        NotificationChannel run = new NotificationChannel(CH_RUN, "백그라운드 감시 (조용히)", NotificationManager.IMPORTANCE_MIN);
+        run.setShowBadge(false); run.setSound(null, null); run.enableVibration(false);
         nm.createNotificationChannel(run);
         NotificationChannel al = new NotificationChannel(CH_ALERT, "송전선로 근처 경보", NotificationManager.IMPORTANCE_HIGH);
         al.enableVibration(true);
@@ -86,8 +88,8 @@ public class OemulService extends Service implements LocationListener {
                 .setContentTitle("송전선 접근경보 · 감시 중")
                 .setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
-                .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openApp(this))
-                .setPriority(NotificationCompat.PRIORITY_LOW).build();
+                .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setShowWhen(false).setContentIntent(openApp(this))
+                .setPriority(NotificationCompat.PRIORITY_MIN).build();
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(ID_RUN, n);
         } catch (Exception e) { }
     }
@@ -105,9 +107,9 @@ public class OemulService extends Service implements LocationListener {
         Notification n = new NotificationCompat.Builder(this, CH_RUN)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("송전선 접근경보")
-            .setContentText("위치를 찾는 중…")
-            .setOngoing(true).setContentIntent(openApp(this))
-            .setPriority(NotificationCompat.PRIORITY_LOW).build();
+            .setContentText(IDLE)
+            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setShowWhen(false).setContentIntent(openApp(this))
+            .setPriority(NotificationCompat.PRIORITY_MIN).build();
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID_RUN, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
             else startForeground(ID_RUN, n);
@@ -168,7 +170,7 @@ public class OemulService extends Service implements LocationListener {
             if (autoSent) { autoSent = false; final SharedPreferences fp = p; new Thread(() -> report(this, fp, "done", "")).start(); }
             hasAnchor = true; aLat = la; aLng = ln; since = now; span = null; spanTried = false; alerted = false; spanAt = 0;
             p.edit().putString("aLat", String.valueOf(la)).putString("aLng", String.valueOf(ln)).apply();
-            status("이동 중 · " + hhmm() + " 위치 확인 (정차하면 근처 선로를 확인해요)");
+            status(IDLE);   // 선로와 상관없는 상태는 한 문구로 고정 → 알림이 계속 바뀌며 뜨지 않게
             return;
         }
         if (p.getBoolean("planned", false)) {                     // [작업 예정]을 알린 현장이면 다시 안 띄움
@@ -178,7 +180,7 @@ public class OemulService extends Service implements LocationListener {
         }
         if (quietHere(p, la, ln)) { status("[작업 아님]으로 표시한 자리예요"); return; }
         long sec = (now - since) / 1000;
-        if (sec < 60) { status("정차 확인 중 · " + hhmm()); return; }   // 지나가는 중엔 서버에 묻지도 않음
+        if (sec < 60) { status(IDLE); return; }   // 지나가는 중엔 서버에 묻지도 않음
         if (!spanTried) {
             if (netErr) { netErr = false; status("서버에 연결하지 못했어요 · 다시 시도 중 (인터넷 확인)"); }
             spanTried = true;
@@ -196,8 +198,7 @@ public class OemulService extends Service implements LocationListener {
         JSONObject sp = span;
         if (sp == null) {
             if (netErr) { netErr = false; status("서버에 연결하지 못했어요 · 인터넷을 확인해 주세요"); }
-            else if (spanAt == 0) status("근처에 송전선로가 있는지 확인 중…");
-            else status("근처 100m 안에 송전선로 없음 · " + hhmm() + " 확인");
+            else status(IDLE);
             if (spanAt > 0 && now - spanAt > 5 * 60000) { spanTried = false; spanAt = 0; }   // 5분마다 다시 확인
             return;
         }
