@@ -1253,6 +1253,7 @@ function occluded(C,x,y,z){
 function fitDrop(){
   const g=world&&world.userData.fitD; if(!g)return;
   const im=g.userData.im; if(im&&g.userData.saved){g.userData.saved.forEach(([k,m])=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;}
+  const dI=g.userData.dmI; if(dI&&g.userData.dmSaved){g.userData.dmSaved.forEach(([k,m])=>dI.setMatrixAt(k,m));dI.instanceMatrix.needsUpdate=true;}
   world.remove(g); g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
   world.userData.fitD=null;
 }
@@ -1265,6 +1266,9 @@ function fitDetail(t){
   if(im&&im.userData.rng){const Z=new T.Matrix4().makeScale(0,0,0),saved=[];
     im.userData.rng.forEach(([tid,a,b])=>{if(tid!==t.d.id)return;for(let k=a;k<b;k++){const m0=new T.Matrix4();im.getMatrixAt(k,m0);saved.push([k,m0]);im.setMatrixAt(k,Z);}});
     if(saved.length){im.instanceMatrix.needsUpdate=true;grp.userData.im=im;grp.userData.saved=saved;}}
+  {const dmI=world.userData.dmpIM;if(dmI&&dmI.userData.tids&&(t.fitDmp||[]).length){const Z=new T.Matrix4().makeScale(0,0,0),sv=[];
+    dmI.userData.tids.forEach((tid,k)=>{if(tid!==t.d.id)return;const m0=new T.Matrix4();dmI.getMatrixAt(k,m0);sv.push([k,m0]);dmI.setMatrixAt(k,Z);});
+    if(sv.length){dmI.instanceMatrix.needsUpdate=true;grp.userData.dmI=dmI;grp.userData.dmSaved=sv;}}}
   // 2) 애자련 목록 [위(매다는 쪽), 아래(전선 쪽), 개수]
   const defN=t.tension?(kv>=700?40:kv>=300?20:11):(kv>=700?36:kv>=300?18:10);
   const list=[], hw=[], jump=[];
@@ -1826,8 +1830,8 @@ function build(){
       const wt=isG?wireOfKey(l,key):'P';
       const dmpN=(d,side)=>wt==='P'?(+d['dmpP'+side]||0):wt==='OPGW'?(+d['dmpOP'+side]||0):(+d['dmpGW'+side]||0);
       const u4=Math.min(.2,5/(span||1));
-      if(dmpN(l.towers[i],'L')>0) EXTRA.dmps.push({p:at(u4),h:Math.atan2(hz,hx)});
-      if(dmpN(l.towers[i+1],'S')>0) EXTRA.dmps.push({p:at(1-u4),h:Math.atan2(hz,hx)});
+      if(dmpN(l.towers[i],'L')>0) EXTRA.dmps.push({p:at(u4),h:Math.atan2(hz,hx),tid:l.towers[i].id});
+      if(dmpN(l.towers[i+1],'S')>0) EXTRA.dmps.push({p:at(1-u4),h:Math.atan2(hz,hx),tid:l.towers[i+1].id});
       // v21.113: 철탑을 고르면 입력한 댐퍼 수량만큼 실제 모양으로 (fitDetail)
       {const o0=offs[0]||[0,0],rec=(tw,nn,from)=>{if(nn>0)(tw.fitDmp||(tw.fitDmp=[])).push({n:nn,A,Q,sag,span,from,o:[sxv*o0[0],o0[1],szv*o0[0]],isG});};
        rec(towers[i],dmpN(l.towers[i],'L'),0);rec(towers[i+1],dmpN(l.towers[i+1],'S'),1);}
@@ -1891,7 +1895,8 @@ function build(){
       EXTRA.arrs.forEach(a=>{dir.subVectors(a.b,a.a);const len=dir.length();dir.normalize();q.setFromUnitVectors(up,dir);for(let j=0;j<5;j++){ps.copy(a.a).addScaledVector(dir,len*(j+.5)/5);sc.set(a.r*2.2,len*.03,a.r*2.2);m4.compose(ps,q,sc);sk.setMatrixAt(k2++,m4);}});world.add(sk);}
     // 댐퍼(스톡브리지): 전선 아래 아령 모양
     if(EXTRA.dmps.length){const dm=new T.InstancedMesh(new T.CylinderGeometry(.14,.14,1.1,8),new T.MeshLambertMaterial({color:0x555b60}),EXTRA.dmps.length);const xx=new T.Vector3(1,0,0);
-      EXTRA.dmps.forEach((d,i)=>{q.setFromAxisAngle(up,-d.h);const q2=new T.Quaternion().setFromUnitVectors(up,xx);q.multiply(q2);ps.set(d.p[0],d.p[1]-.45,d.p[2]);sc.set(1,1,1);m4.compose(ps,q,sc);dm.setMatrixAt(i,m4);});world.add(dm);}
+      EXTRA.dmps.forEach((d,i)=>{q.setFromAxisAngle(up,-d.h);const q2=new T.Quaternion().setFromUnitVectors(up,xx);q.multiply(q2);ps.set(d.p[0],d.p[1]-.45,d.p[2]);sc.set(1,1,1);m4.compose(ps,q,sc);dm.setMatrixAt(i,m4);});world.add(dm);
+      dm.userData.tids=EXTRA.dmps.map(d=>d.tid);world.userData.dmpIM=dm;}   // v21.127: 고른 철탑은 실제 댐퍼만 보이게 (멀리서 보는 큰 원통은 숨김)
     // 기초 받침
     if(EXTRA.feet.length){
       const fm=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshLambertMaterial({color:0x9a9a94}),EXTRA.feet.length);
