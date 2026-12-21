@@ -114,7 +114,7 @@ details.card>summary{font-size:16px}
       <button id="bDemo" class="go" style="width:100%;margin-top:8px">서버 없이 예시 경간으로 보기</button>
     </div>
     <p class="note">위치는 근처에 선로가 있는지 확인할 때, 송전선로 근처에 정해진 시간(10분, 전선 바로 밑은 3분) 넘게 서 있을 때, [작업 예정]을 눌렀을 때만 관할 전력지사로 갑니다.</p>
-    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.120 <span id="natV"></span></p>
+    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.121 <span id="natV"></span></p>
   </details>
 </div>
 <div class="sheet" id="sh" hidden></div>
@@ -147,6 +147,20 @@ const natQuiet=()=>{if(!NAT)return;try{NAT.setQuiet(JSON.stringify((ST.quiet||[]
 const save=()=>{ls.set('oemul-me',JSON.stringify(S));backup();natSync();};
 /* v21.111: 장비 11종 (트럭형·무한궤도형) — 고르지 않으면 '미확인'으로 보내고, 3D 기별관리에서 직원이 종류를 정할 수 있음 */
 const EQN={crane:'이동식 크레인',cargo:'카고크레인',pump:'콘크리트 펌프카',lift:'고소작업차',ladder:'사다리차',auger:'오거크레인(천공기)',dump:'덤프트럭',exc:'굴착기',longexc:'롱붐 굴착기',angle:'앵글크레인',pile:'항타기'};
+/* v21.121: 장비마다 맞는 작업만 보여 주고, 목록에 없으면 [기타 (직접 입력)] */
+const WORKS={
+  crane:['자재 인양','철골·구조물 조립','기계·설비 설치','해체 작업'],
+  cargo:['자재 상·하차','자재 인양','간판·구조물 설치'],
+  pump:['콘크리트 타설','기초 콘크리트 타설','몰탈·모르타르 타설'],
+  lift:['고소작업','간판·조명 설치','외벽·창호 작업','전기·통신선 작업','수목 전정'],
+  ladder:['이삿짐 운반','자재 올리기·내리기','외벽·창호 작업'],
+  auger:['천공 (파일·전주)','전주 설치','기초 천공'],
+  dump:['토사 운반·하차','골재 하차','폐기물 운반'],
+  exc:['굴착·터파기','토사 상차','배관 매설','철거 작업'],
+  longexc:['깊은 굴착','준설 작업','비탈면 작업','철거 작업'],
+  angle:['자재 인양','구조물 설치','해체 작업'],
+  pile:['파일 항타','시트파일 시공','기초 공사'],
+  '':['자재 인양','콘크리트 타설','고소작업','굴착 작업','수목·간판 작업']};
 const EQ_OPTS='<option value="">선택 안 함</option><optgroup label="트럭형">'+['crane','cargo','pump','lift','ladder','auger','dump'].map(k=>`<option value="${k}">${EQN[k]}</option>`).join('')+'</optgroup><optgroup label="무한궤도형">'+['exc','longexc','angle','pile'].map(k=>`<option value="${k}">${EQN[k]}</option>`).join('')+'</optgroup>';
 try{$('eq').innerHTML=EQ_OPTS;}catch(e){}
 const AUTO_WORK='정차 10분 자동 감지';   // 3D 기별관리가 이 글자로 '자동 감지(추정)'를 구분
@@ -447,15 +461,19 @@ function planForm(){
   if(!M){toast('송전선로 100m 안에서만 알릴 수 있어요');return;}
   sheet(`<h3>작업 예정 알리기</h3>
   <label for="pe">장비</label><select id="pe">${EQ_OPTS}</select>
-  <label for="pw">작업 내용</label><select id="pw"><option>자재 인양</option><option>콘크리트 타설</option><option>고소작업</option><option>수목·간판 작업</option><option>기타</option></select>
+  <label for="pw">작업 내용</label><select id="pw"></select>
+  <input id="pw2" hidden maxlength="40" placeholder="작업 내용을 직접 적어 주세요 (예: 옥상 물탱크 설치)" style="margin-top:6px">
   <label for="pt">작업 시간</label><select id="pt"><option>1시간 이내</option><option>반나절</option><option>하루</option><option>여러 날</option></select>
   ${S.ph?`<p class="note" style="margin:10px 0 0">보내는 사람 : <b>${escH(S.nm||'')}</b> · ${escH(S.ph)} <span style="opacity:.8">(바꾸려면 '내 장비'에서)</span></p><input id="pp" type="hidden" value="${escH(S.ph)}">`:`<label for="pp">내 연락처</label><input id="pp" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000">`}
   <div class="btns" style="margin-top:12px"><button class="go" id="pg">관할 근무자에게 보내기</button><button id="pc">취소</button></div>`);
   $('pc').onclick=()=>{$('sh').hidden=true;ST.stage='pre';ST.snooze=((Date.now()-ST.since)/1000*(ST.test?10:1))+300;};
   $('pe').value=S.eq||'';
-  $('pg').onclick=async()=>{if(!$('pe').value){toast('장비를 골라 주세요 (안전확인서에 들어가요)');$('pe').focus();return;}S.eq=$('pe').value;$('eq').value=S.eq;eqLab();$('bpD').open=true;
+  const fillW=()=>{const L=WORKS[$('pe').value]||WORKS[''];$('pw').innerHTML=L.map(w=>`<option>${escH(w)}</option>`).join('')+'<option value="__etc">기타 (직접 입력)</option>';$('pw2').hidden=true;};
+  $('pe').onchange=fillW;$('pw').onchange=()=>{$('pw2').hidden=$('pw').value!=='__etc';if(!$('pw2').hidden)$('pw2').focus();};fillW();
+  $('pg').onclick=async()=>{if(!$('pe').value){toast('장비를 골라 주세요 (안전확인서에 들어가요)');$('pe').focus();return;}
+    const wk=$('pw').value==='__etc'?$('pw2').value.trim().slice(0,40):$('pw').value;if(!wk){toast('작업 내용을 적어 주세요');$('pw2').focus();return;}S.eq=$('pe').value;$('eq').value=S.eq;eqLab();$('bpD').open=true;
     S.ph=$('pp').value.replace(/[^0-9-]/g,'').slice(0,20);save();$('pg').disabled=true;
-    const ok=await report('planned',$('pw').value,$('pt').value);
+    const ok=await report('planned',wk,$('pt').value);
     if(!ok){$('pg').disabled=false;return;}
     ST.planned=true;ls.set('oemul-planned','1');natPlan(1);
     sheet(`<h3>✔ 관할 근무자에게 알렸어요</h3><p>이제 이 현장에서는 '근처에 송전선로' 알림을 다시 띄우지 않아요.</p><p>앱은 붐의 실제 위치를 모르니, <b>붐을 펴기 전에 아래 [미리 보기]로 안전하게 펼 수 있는 길이를 꼭 확인</b>하세요. 전선 ${M.leg.toFixed(1)}m 안으로는 절대 들어가면 안 돼요.</p><div class="btns"><button class="go" id="okc">📄 안전확인서 받기</button><button id="ok">확인</button></div>`);
