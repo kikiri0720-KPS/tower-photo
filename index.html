@@ -2576,7 +2576,20 @@ function flyTo(pos,target){
 function aspectK(){const a=host.clientWidth/Math.max(1,host.clientHeight);return a<1?1.9:a<1.4?1.3:1;}
 function overviewPose(){const e=Math.max(G.L,1500)*aspectK();return [new T.Vector3(-G.L*.08,e*.45+250,e*.85),new T.Vector3(0,150,0)];}
 function refit(instant){const [p,t]=overviewPose();if(instant){camera.position.copy(p);controls.target.copy(t);}else flyTo(p,t);}
-function towerPose(t){const tg=new T.Vector3(t.x,t.y+t.H*.55,t.z),a=Math.cos(t.th||0),b=Math.sin(t.th||0);return [tg.clone().add(new T.Vector3(-a*t.H*1.3-b*t.H*2.3,t.H*.6,-b*t.H*1.3+a*t.H*2.3)),tg];}
+function towerPose(t){const tg=new T.Vector3(t.x,t.y+t.H*.55,t.z),a=Math.cos(t.th||0),b=Math.sin(t.th||0);
+  // v21.125: 산비탈이면 카메라가 땅속에 들어가 철탑이 안 보이던 문제 — 둘레 여러 방향을 재 보고 땅 위·산에 안 가리는 쪽으로
+  const ox=-a*t.H*1.3-b*t.H*2.3, oz=-b*t.H*1.3+a*t.H*2.3, R=Math.hypot(ox,oz), a0=Math.atan2(oz,ox), up=t.H*.6;
+  const gh=(x,z)=>{try{return terrH(x,z);}catch(e){return -1e9;}};
+  let best=null;
+  for(const da of [0,.5,-.5,1,-1,1.6,-1.6,2.4,-2.4,Math.PI]){
+    const an=a0+da, x=tg.x+Math.cos(an)*R, z=tg.z+Math.sin(an)*R, g=gh(x,z);
+    let y=tg.y+up; if(y<g+t.H*.35)y=g+t.H*.35;
+    const p=new T.Vector3(x,y,z); let blk=false; try{blk=occluded(p,tg.x,tg.y,tg.z);}catch(e){}
+    const cost=(y-(tg.y+up))+(blk?1e6:0)+Math.abs(da)*t.H*.05;
+    if(!best||cost<best.c)best={p,c:cost};
+    if(!blk&&y===tg.y+up)break;
+  }
+  return [best.p,tg];}
 function selectTower(t,openCard){
   if(play) pausePatrol(true);
   addMode=false; backupMode=false;
@@ -3601,7 +3614,7 @@ const MYP={pos:null,acc:0,first:true,watch:null,obj:null,t0:0,flewAcc:0,userMove
 //  · 더 정확한 위치가 나중에 잡히면 (화면을 직접 안 움직였을 때) 한 번 더 맞춰 줌 · 오차 범위를 파란 원으로 표시
 const GOOD_ACC=25, FIRST_ACC=50;
 // v21.25: 위치를 빨리 — 30분 안에 잡힌 최근 위치가 있으면 그 자리부터 보여 주고, 지금 위치가 잡히면 맞춤
-try{const lp=JSON.parse(lsGet('tower3d-lastpos')||'null');if(lp&&Date.now()-lp.t<30*60000&&lp.acc<=FIRST_ACC){MYP.pos=lp.p;MYP.acc=lp.acc;MYP.at=lp.t;MYP.stale=true;}}catch(e){}
+try{const lp=JSON.parse(lsGet('tower3d-lastpos')||'null');if(lp&&Date.now()-lp.t<12*3600000&&lp.acc<=FIRST_ACC){MYP.pos=lp.p;MYP.acc=lp.acc;MYP.at=lp.t;MYP.stale=true;}}catch(e){}
 function meObj(){
   if(MYP.obj)return MYP.obj;
   const g=new T.Group(), c=0x2f6fd6;
@@ -3652,6 +3665,8 @@ function meFix(p){
 function meStart(){
   if(!('geolocation' in navigator)||MYP.watch!=null)return;
   if(!MYP.t0)MYP.t0=Date.now();
+  // v21.125: GPS가 잡히기 전에 통신망(와이파이·기지국) 위치를 먼저 빨리 받아 둠
+  try{navigator.geolocation.getCurrentPosition(meFix,()=>{},{enableHighAccuracy:false,maximumAge:600000,timeout:5000});}catch(e){}
   MYP.watch=navigator.geolocation.watchPosition(meFix,
     e=>{if(e&&e.code===1&&MYP.first){MYP.first=false;}},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
 }
@@ -3668,7 +3683,7 @@ setInterval(()=>{
   // 앱을 켜고: 정확한 위치(25m 안)가 잡히면 그 자리로 · 12초가 지나도 100m 안쪽이면 그 자리로
   // v21.24: 오차가 100m 넘으면(대략적인 위치 · 기지국 위치) 화면을 옮기지 않고 알려 줌 → 나중에 정확해지면 자동으로 이동
   if(MYP.first&&ready&&MYP.pos){
-    const late=Date.now()-MYP.t0>12000;
+    const late=Date.now()-MYP.t0>6000;
     if((MYP.acc<=FIRST_ACC||MYP.stale)&&(!late||!MYP.userMoved)){MYP.first=false;meGo(true);return;}
     if(late&&MYP.acc<=BAD_ACC&&!MYP.userMoved){MYP.first=false;meGo(true);return;}
     if(late&&MYP.acc>BAD_ACC&&!MYP.warned){MYP.warned=true;say('📍 위치 오차가 너무 커서(약 '+accM(MYP.acc)+') 화면을 옮기지 않았어요. '+ACC_HELP+' 정확한 위치가 잡히면 자동으로 이동해요.',true);}
