@@ -31,6 +31,10 @@ select,input[type=text]{width:100%;font:inherit;padding:10px 12px;border:1px sol
 .item .acts button.pri{background:var(--ok);color:#fff;border-color:var(--ok)}
 .msg{font-size:13px;color:var(--sub);margin-top:6px}
 input[type=file]{display:none}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;padding:10px 0;border:0;border-left:1px solid var(--line);background:#fff;font:600 14px inherit;color:var(--ink)}
+.seg button:first-child{border-left:0}
+.seg button.on{background:#1d2326;color:#fff}
 </style>
 </head>
 <body>
@@ -46,9 +50,18 @@ input[type=file]{display:none}
     <div><label for="selNo">철탑 번호</label><select id="selNo"></select></div>
     <div><label for="memo">작업 내용 (선택)</label><input type="text" id="memo" placeholder="예: 정기순시"></div>
   </div>
+  <label>철탑 각 (부위)</label>
+  <div class="seg" id="segLeg">
+    <button type="button" data-leg="">없음</button><button type="button" data-leg="A각">A각</button><button type="button" data-leg="B각">B각</button><button type="button" data-leg="C각">C각</button><button type="button" data-leg="D각">D각</button>
+  </div>
+  <div class="row">
+    <div><label for="selPart">촬영 항목</label><select id="selPart"></select></div>
+    <div id="partBox" hidden><label for="partTxt">직접 입력</label><input type="text" id="partTxt" placeholder="예: 볼트 체결"></div>
+  </div>
   <label>사진에 넣을 내용</label>
   <div class="chips">
     <label><input type="checkbox" data-opt="line" checked>전압·선로·No.</label>
+    <label><input type="checkbox" data-opt="part" checked>각·항목</label>
     <label><input type="checkbox" data-opt="time" checked>날짜·시간</label>
     <label><input type="checkbox" data-opt="addr" checked>주소</label>
     <label><input type="checkbox" data-opt="gps" checked>좌표</label>
@@ -73,6 +86,8 @@ const ls={get:k=>{try{return localStorage.getItem(k);}catch(e){return null;}},se
 const stripTL=n=>String(n||'').replace(/\s*T\s*\/\s*L\s*$/i,'').trim();
 const isCT=lb=>/^C\/T/i.test(String(lb));
 const NO=lb=>isCT(lb)?String(lb):'No.'+lb;
+const PARTS=['수직구명줄','승탑 사다리','스텝볼트','기초','기초 볼트','접지','주주재','사재·보조재','상단 완금','중단 완금','하단 완금','애자련','점퍼선','가공지선','OPGW','댐퍼','항공장애등','항공장애표시구','번호찰·위험표지판','방조망·조류퇴치기','철탑 전경','주변 수목','작업 전','작업 중','작업 후'];
+let LEG=ls.get('stamp-leg')||'', PART=ls.get('stamp-part')||'';
 let LINES=[], POS=null, ACC=null, ADDR='', addrAt=null, picked={line:null,no:null}, manual=false;
 
 /* ---------- 선로 자료: 3D 기별관리와 같은 서버 자료 (안 되면 이 휴대폰에 저장된 자료) ---------- */
@@ -150,11 +165,20 @@ const pad=n=>String(n).padStart(2,'0');
 function stampLines(when){
   const o=OPT(), L=[], l=LINES.find(x=>x.id===$('selLine').value), d=l&&l.towers.find(x=>x.id===$('selNo').value);
   if(o.line&&l)L.push(`${l.kv}kV ${stripTL(l.name)} T/L${d?' '+NO(d.label):''}`);
+  const pt=partText(); if(o.part&&(LEG||pt))L.push([LEG,pt].filter(Boolean).join(' '));
   if(o.time){const t=when||new Date(),w='일월화수목금토'[t.getDay()];L.push(`${t.getFullYear()}.${pad(t.getMonth()+1)}.${pad(t.getDate())} (${w}) ${pad(t.getHours())}:${pad(t.getMinutes())}`);}
   if(o.addr&&ADDR)L.push(ADDR);
   if(o.gps&&POS)L.push(`${POS[0].toFixed(6)}, ${POS[1].toFixed(6)}`);
   const m=$('memo').value.trim(); if(o.memo&&m)L.push(m);
   return L;
+}
+function partText(){return PART==='__own'?$('partTxt').value.trim():PART;}
+function fillParts(){
+  const s=$('selPart');
+  s.innerHTML='<option value="">선택 안 함</option>'+PARTS.map(p=>`<option>${p}</option>`).join('')+'<option value="__own">✏️ 직접 입력</option>';
+  s.value=PARTS.includes(PART)||PART==='__own'?PART:'';
+  $('partBox').hidden=s.value!=='__own';
+  document.querySelectorAll('[data-leg]').forEach(b=>b.classList.toggle('on',b.dataset.leg===LEG));
 }
 function paint(){const L=stampLines();$('prev').textContent=L.length?L.join('\n'):'(넣을 내용이 없어요)';}
 
@@ -178,7 +202,7 @@ async function stamp(file){
   }
   const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));
   const l=LINES.find(x=>x.id===$('selLine').value), d=l&&l.towers.find(x=>x.id===$('selNo').value), t=new Date();
-  const name=[l?stripTL(l.name):'현장사진',d?NO(d.label).replace('.',''):'',`${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}${pad(t.getSeconds())}`].filter(Boolean).join('_').replace(/[^\w가-힣\-_.]/g,'')+'.jpg';
+  const name=[l?stripTL(l.name):'현장사진',d?NO(d.label).replace('.',''):'',[LEG,partText()].filter(Boolean).join(''),`${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}${pad(t.getSeconds())}`].filter(Boolean).join('_').replace(/[^\w가-힣\-_.]/g,'')+'.jpg';
   return {blob,name};
 }
 function save(o){const a=document.createElement('a');a.href=URL.createObjectURL(o.blob);a.download=o.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);}
@@ -214,7 +238,11 @@ $('memo').oninput=()=>{ls.set('stamp-memo',$('memo').value);paint();};
 try{const o=JSON.parse(ls.get('stamp-opt')||'null');if(o)document.querySelectorAll('[data-opt]').forEach(c=>{if(c.dataset.opt in o)c.checked=o[c.dataset.opt];});}catch(e){}
 document.querySelectorAll('[data-opt]').forEach(c=>c.onchange=()=>{ls.set('stamp-opt',JSON.stringify(OPT()));paint();});
 if(ls.get('stamp-auto')==='0')$('autoPick').checked=false;
-paint(); loadLines();
+document.querySelectorAll('[data-leg]').forEach(b=>b.onclick=()=>{LEG=b.dataset.leg;ls.set('stamp-leg',LEG);fillParts();paint();});
+$('selPart').onchange=()=>{PART=$('selPart').value;ls.set('stamp-part',PART);fillParts();paint();if(PART==='__own')$('partTxt').focus();};
+$('partTxt').value=ls.get('stamp-parttxt')||'';
+$('partTxt').oninput=()=>{ls.set('stamp-parttxt',$('partTxt').value);paint();};
+fillParts(); paint(); loadLines();
 </script>
 </body>
 </html>
