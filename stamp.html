@@ -69,12 +69,15 @@ input[type=file]{display:none}
   <label>철탑 각</label>
   <div class="seg" id="segLeg"></div>
   <div class="slot" id="slotNote" hidden></div>
+  <label for="defTxt">⚠ 불량 내용 (적으면 3D 기별 철탑 위에 메모로 떠요)</label>
+  <input type="text" id="defTxt" placeholder="예: B각 볼트 탈락 · 없으면 비워 두세요">
   <label>사진에 넣을 내용</label>
   <div class="chips">
     <label><input type="checkbox" data-opt="line" checked>전압·선로·No.</label>
     <label><input type="checkbox" data-opt="part" checked>각·항목</label>
     <label><input type="checkbox" data-opt="time" checked>날짜·시간</label>
     <label><input type="checkbox" data-opt="memo" checked>작업 내용</label>
+    <label><input type="checkbox" data-opt="def" checked>불량 내용</label>
   </div>
   <div class="preview" id="prev"></div>
 </div>
@@ -271,6 +274,7 @@ function stampLines(when){
   const pw=partWords(); if(o.part&&pw.length)L.push(pw.join(' '));
   if(o.time){const t=when||new Date(),w='일월화수목금토'[t.getDay()];L.push(`${t.getFullYear()}.${pad(t.getMonth()+1)}.${pad(t.getDate())} (${w}) ${pad(t.getHours())}:${pad(t.getMinutes())}`);}
   const m=$('memo').value.trim(); if(o.memo&&m)L.push(m);
+  const df=$('defTxt').value.trim(); if(o.def&&df)L.push('⚠ 불량: '+df);
   return L;
 }
 function ledgerState(){
@@ -281,10 +285,17 @@ function ledgerState(){
   if(!sid)return {ok:false,t:'기별에 올리려면 '+[cirsOf(it)?'회선':'',it.ins?'단':'',sideOf(it)?'방향':''].filter(Boolean).join('·')+'을 골라 주세요.'};
   return {ok:true,sid,t:'✅ 기별 '+NO(curTower().label)+' "'+partWords().filter(w=>!/^[A-D]각$/.test(w)).join(' ')+'" 칸에 자동으로 올라가요.'};
 }
+function defState(){
+  const df=$('defTxt').value.trim(); if(!df)return null;
+  if(!(ME&&ME.approved))return {ok:false,t:'⚠ 불량 메모를 3D 기별에 올리려면 승인된 아이디로 로그인해 주세요.'};
+  if(!curTower())return {ok:false,t:'⚠ 불량 메모를 올리려면 선로와 철탑 번호를 골라 주세요.'};
+  return {ok:true,t:'📝 '+NO(curTower().label)+' 철탑 위에 불량 메모 "'+df+'"가 떠요.'};
+}
 function paint(){
   const L=stampLines();$('prev').textContent=L.length?L.join('\n'):'(넣을 내용이 없어요)';
-  const st=ledgerState(), n=$('slotNote');
-  n.hidden=!st; if(st){n.textContent=st.t;n.className='slot'+(st.ok?'':' no');}
+  const st=ledgerState(), ds=defState(), n=$('slotNote');
+  const msgs=[st,ds].filter(Boolean); n.hidden=!msgs.length;
+  if(msgs.length){n.textContent=msgs.map(x=>x.t).join('\n');n.style.whiteSpace='pre-line';n.className='slot'+(msgs.every(x=>x.ok)?'':' no');}
 }
 
 /* ---------- 사진에 그리기 · 파일 이름 (전압 선로명 No. 나머지) ---------- */
@@ -328,6 +339,19 @@ async function toLedger(o){
   return 'up';
 }
 
+// 불량 메모: 3D 기별관리의 '불량 메모'와 같은 곳 (slot 'defect')
+async function toDefect(o){
+  const ds=defState(); if(!ds||!ds.ok)return '';
+  const l=curLine(), d=curTower(), memo=$('defTxt').value.trim();
+  const s=Math.min(1,1600/Math.max(o.cv.width,o.cv.height)), c2=document.createElement('canvas');
+  c2.width=Math.round(o.cv.width*s);c2.height=Math.round(o.cv.height*s);c2.getContext('2d').drawImage(o.cv,0,0,c2.width,c2.height);
+  const small=await new Promise(r=>c2.toBlob(r,'image/jpeg',.8));
+  const pid='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,7), path=d.id+'/'+pid+'.jpg';
+  const up=await sb.storage.from(BUCKET).upload(path,small,{contentType:'image/jpeg',upsert:true}); if(up.error)throw up.error;
+  const ins=await sb.from(T_PHOTOS).insert({id:pid,data:{towerId:d.id,lineId:l.id,slot:'defect',path,name:o.name,memo,at:Date.now(),by:ME.name||ME.login}}); if(ins.error)throw ins.error;
+  return 'up';
+}
+
 /* ---------- 저장 · 공유 ---------- */
 const isApp=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CPP=()=>window.Capacitor&&window.Capacitor.Plugins||{};
@@ -363,11 +387,12 @@ function addItem(o,note){
 async function handle(files,autoSave){
   if(!files||!files.length)return;
   $('msg').textContent='표기 넣는 중…';
-  let where='', up=0, fail='';
+  let where='', up=0, defUp=0, fail='';
   for(const f of files){
     let o; try{o=await stamp(f);}catch(e){$('msg').textContent='사진을 처리하지 못했어요: '+e.message;return;}
     let note='';
     try{const r=await toLedger(o);if(r==='up'){up++;note='✅ 기별에 올림';}}catch(e){fail=(e&&e.message)||String(e);note='⚠ 기별 올리기 실패';}
+    try{if(await toDefect(o)==='up'){defUp++;note=(note?note+' · ':'')+'📝 불량 메모 등록';}}catch(e){fail=(e&&e.message)||String(e);note=(note?note+' · ':'')+'⚠ 불량 메모 실패';}
     addItem(o,note);
     if(autoSave){if(isApp)where=await saveApp(o);else saveWeb(o);}
   }
@@ -375,6 +400,7 @@ async function handle(files,autoSave){
   if(autoSave)parts.push(isApp?(where?'✅ 저장했어요 · '+where:'저장 버튼을 눌러 주세요'):'✅ 다운로드 폴더에 저장했어요');
   else parts.push('✅ 표기를 넣었어요');
   if(up)parts.push('기별에 '+up+'장 올렸어요');
+  if(defUp){parts.push('불량 메모 '+defUp+'건 등록');$('defTxt').value='';paint();}
   if(fail)parts.push('⚠ 기별에 못 올렸어요 ('+(/fetch|network|Failed/i.test(fail)?'인터넷 연결 확인':fail)+')');
   $('msg').textContent=parts.join(' · ');
 }
@@ -390,6 +416,7 @@ $('autoPick').onchange=()=>{manual=false;ls.set('stamp-auto',$('autoPick').check
 $('selItem').onchange=()=>{ITEM=$('selItem').value;ss.set('stamp-item',ITEM);paintPick();paint();if(ITEM==='__own')$('ownTxt').focus();};
 $('ownTxt').value=ss.get('stamp-own')||'';
 $('ownTxt').oninput=()=>{ss.set('stamp-own',$('ownTxt').value);paint();};
+$('defTxt').oninput=()=>paint();
 $('memo').value=ss.get('stamp-memo')||'';
 $('memo').oninput=()=>{ss.set('stamp-memo',$('memo').value);paint();};
 try{const o=JSON.parse(ls.get('stamp-opt')||'null');if(o)document.querySelectorAll('[data-opt]').forEach(c=>{if(c.dataset.opt in o)c.checked=o[c.dataset.opt];});}catch(e){}

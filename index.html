@@ -317,6 +317,21 @@ body.headmin .head h1{font-size:15px}
 .lg-modal-box p{margin:0 0 4px;font-weight:600;overflow-wrap:anywhere}
 .lg-danger{background:var(--danger)}
 .ledger-btn{font-size:14px;padding:11px 12px}
+/* v21.130: 불량 메모 */
+.memo{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;cursor:pointer;will-change:transform;text-align:left;max-width:170px;white-space:normal;
+  font:500 11.5px/1.35 var(--ui);color:#3b3200;background:#fff2a8;border:0;border-left:4px solid #e0a800;border-radius:3px 8px 8px 3px;padding:5px 8px;box-shadow:0 2px 6px rgba(0,0,0,.28)}
+.memo b{font-weight:800;color:#8a5a00}
+#defBox{margin-top:10px;padding:10px;border-radius:10px;background:#fff8d6;border:1px solid #f0d98a}
+#defBox .defhead{font-weight:800;font-size:14px;color:#6b4a00;margin-bottom:6px}
+#defBox .cnt{background:#e0a800;color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:4px}
+#defBox .def{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px dashed #e8d48c}
+#defBox .def img{width:54px;height:54px;object-fit:cover;border-radius:6px;flex:none;cursor:zoom-in}
+#defBox .def .dt{flex:1;min-width:0}
+#defBox .def .dt b{display:block;font-size:13.5px;color:#2a2400;word-break:break-all}
+#defBox .def .dt small{color:#7a6a3a;font-size:11.5px}
+#defBox .def.done .dt b{text-decoration:line-through;color:#8a8470}
+#defBox .def button{flex:none;padding:6px 9px;font-size:12.5px}
+#defBox input[type=text]{flex:1;min-width:0;font-size:14px;padding:9px 10px;border-radius:8px;border:1px solid #e2cf86;background:#fff;color:#222}
 .hot:focus-visible{outline:2px solid var(--accent)}
 /* 순서대로 한번에 첨부 */
 .sq-modal{max-height:82vh;overflow:auto}
@@ -1598,6 +1613,7 @@ function buildAll(){
     b.addEventListener('click',()=>allExit(t.line.id,t.d.id));
     labelsEl.appendChild(b); t.tag=b;
   });
+  refreshMemos();
   // 위쪽 안내 띠
   const bar=allBar(); bar.hidden=false;
   const nChk=items.reduce((a,it)=>a+it.nGps,0), n4=all.filter(t=>!t.d.gantry&&cirAll(t)===4).length, n6=all.filter(t=>!t.d.gantry&&cirAll(t)===6).length;   // v21.14: 4회선·6회선 기수 따로
@@ -1983,6 +1999,7 @@ function build(){
     if(t.d.sanbok){const g=document.createElement('div');g.className='ground';g.style.background=t.d.sanbokSt==='보강 필요'?'var(--danger)':'var(--slope)';g.textContent='⛰ 산복'+(t.d.sanbokSt?' · '+t.d.sanbokSt:'');labelsEl.appendChild(g);t.slopeTag=g;}
   });
   makeCrossTags();
+  refreshMemos();
   if(selT){const keep=towers.find(t=>t.d.id===selT.d.id);selT=keep||towers[Math.min(selT.i,n-1)];}
   nearDetail(selT);
   towers.forEach(updateTag);
@@ -2199,6 +2216,7 @@ function renderCard(){
         <button class="ghost splitBtn" type="button" data-split aria-pressed="${splitOn?'true':'false'}" title="3D와 정보를 나눠서 보기">⧉ 분할</button><button class="close" type="button" aria-label="닫기">×</button></div>
       <div class="sub">${esc(l.kv+'kV '+LN(l))} · ${cirOf(l,t.d)}회선${t.d.cir?' (따로 설정)':''} · ${bunTxt(bunOf(l))} · ${gwTxt(l)}${t.d.form?' · '+esc(FORM(t.d)):''}</div>
       <button class="primary ledger-btn" type="button" id="openLedger">📸 기별사진 · ${progress(t).done}/${progress(t).total}</button>
+      <div id="defBox"></div>
       ${elvHTML(t)}
       <div class="row2">
         <div class="field"><label for="fLabel">철탑 번호 (No.)</label><div class="unit" data-unit=""><input id="fLabel" type="text" value="${esc(t.label)}"></div></div>
@@ -2358,6 +2376,7 @@ function renderCard(){
   if(!t){card.hidden=false;return;}
   // 철탑
   q('#openLedger').addEventListener('click',()=>openLedger(t));
+  paintDefects(t);
   const err=q('#tErr'), bad=m=>{err.textContent=m;err.hidden=false;};
   q('#fLabel').addEventListener('change',e=>{
     const v=e.target.value.trim().replace(/호$/,'');
@@ -4204,7 +4223,53 @@ async function dropPhotos(towerIds){
   for(const p of photos.filter(p=>set.has(p.towerId))){try{await deletePhoto(p,true);}catch(e){console.error(e);}}
   try{await pullPhotos(true);}catch(e){}
 }
+/* ---------- v21.130: 불량 메모 — 그 철탑 위에 메모장으로 떠 있음 (기별사진 보관함에 slot 'defect'로 저장, 사진은 있어도 되고 없어도 됨) ---------- */
+const defectsOf=tid=>photos.filter(p=>p.towerId===tid&&p.slot==='defect').sort((a,b)=>(b.at||0)-(a.at||0));
+const fmtMD=ms=>{if(!ms)return '';const x=new Date(ms);return (x.getMonth()+1)+'/'+x.getDate();};
+function memoHTML(t){const o=defectsOf(t.d.id).filter(p=>!p.done);if(!o.length)return '';const m=String(o[0].memo||'불량사항');
+  return `📝 <b>불량 ${o.length}건</b><br>${esc(m.length>24?m.slice(0,24)+'…':m)}${o.length>1?' 외':''}`;}
+function refreshMemos(){
+  (towers||[]).forEach(t=>{const h=memoHTML(t);
+    if(!h){if(t.memoTag){t.memoTag.remove();t.memoTag=null;}return;}
+    if(!t.memoTag){const m=document.createElement('button');m.type='button';m.className='memo';
+      m.addEventListener('click',()=>{if(ALL)allExit(t.line.id,t.d.id);else selectTower(t,true);});labelsEl.appendChild(m);t.memoTag=m;show(m,false);}
+    if(t.memoTag._html!==h){t.memoTag._html=h;t.memoTag.innerHTML=h;t.memoTag._w=0;}});
+}
+function paintDefects(t){
+  const box=card.querySelector('#defBox'); if(!box||!t||selT!==t)return;
+  const all=defectsOf(t.d.id), open=all.filter(p=>!p.done), done=all.filter(p=>p.done), ed=canEdit();
+  const row=p=>`<div class="def${p.done?' done':''}">${p.path?`<img data-dz="${esc(p.path)}" src="${esc(urlCache[p.path]||'')}" alt="불량 사진">`:''}<div class="dt"><b>${esc(p.memo||'(내용 없음)')}</b><small>${fmtMD(p.at)}${p.by?' · '+esc(p.by):''}${p.done?' · ✅ 조치 '+fmtMD(p.doneAt)+(p.doneBy?' '+esc(p.doneBy):''):''}</small></div>${ed?(p.done?`<button class="ghost" type="button" data-dundo="${p.id}">되돌리기</button>`:`<button class="primary" type="button" data-ddone="${p.id}">조치 완료</button>`)+`<button class="ghost danger" type="button" data-ddel="${p.id}">삭제</button>`:''}</div>`;
+  box.innerHTML=`<div class="defhead">📝 불량 메모${open.length?`<span class="cnt">${open.length}건</span>`:''}</div>`+
+    (open.map(row).join('')||'<p class="note" style="margin:2px 0">등록된 불량사항이 없어요.</p>')+
+    (done.length?`<details style="margin-top:4px"><summary class="note">조치 완료 ${done.length}건 보기</summary>${done.map(row).join('')}</details>`:'')+
+    (ed?`<div class="row2" style="margin-top:8px;gap:6px"><input id="defTxt" type="text" placeholder="불량 내용 (예: B각 볼트 탈락)"><button class="ghost" type="button" id="defPic" style="flex:none">📷</button><button class="primary" type="button" id="defAdd" style="flex:none">등록</button></div><input type="file" id="defFile" accept="image/*" capture="environment" hidden><p class="note" id="defPicN" style="margin:4px 0 0" hidden></p>`:'<p class="note" style="margin:6px 0 0">로그인하면 불량 메모를 등록할 수 있어요.</p>');
+  const need=all.filter(p=>p.path&&!urlCache[p.path]); if(need.length)signFor(need).then(g=>{if(g)paintDefects(t);}).catch(()=>{});
+  box.querySelectorAll('[data-dz]').forEach(im=>im.onclick=()=>zoom(im.src));
+  const find=id=>all.find(p=>p.id===id);
+  const setDone=async(p,v)=>{const dd=Object.assign({},p);delete dd.id;if(v){dd.done=true;dd.doneAt=Date.now();dd.doneBy=ME?(ME.name||ME.login):'';}else{delete dd.done;delete dd.doneAt;delete dd.doneBy;}
+    const {error}=await sb.from(T_PHOTOS).upsert({id:p.id,data:dd});if(error){say('저장 실패: '+error.message,true);return;}await pullPhotos(true);say(v?'✅ 조치 완료로 바꿨어요':'다시 불량으로 되돌렸어요');};
+  box.querySelectorAll('[data-ddone]').forEach(b=>b.onclick=()=>setDone(find(b.dataset.ddone),true));
+  box.querySelectorAll('[data-dundo]').forEach(b=>b.onclick=()=>setDone(find(b.dataset.dundo),false));
+  box.querySelectorAll('[data-ddel]').forEach(b=>b.onclick=async()=>{const p=find(b.dataset.ddel);if(!await askYes('이 불량 메모를 삭제할까요?'))return;
+    const {error}=await sb.from(T_PHOTOS).delete().eq('id',p.id);if(error){say('삭제 실패: '+error.message,true);return;}if(p.path)try{await sb.storage.from(BUCKET).remove([p.path]);}catch(e){}await pullPhotos(true);say('삭제했어요');});
+  if(!ed)return;
+  const fi=box.querySelector('#defFile'), pn=box.querySelector('#defPicN');
+  box.querySelector('#defPic').onclick=()=>fi.click();
+  fi.onchange=()=>{pn.hidden=!fi.files.length;pn.textContent=fi.files.length?'📷 사진 1장 함께 올려요':'';};
+  box.querySelector('#defAdd').onclick=async()=>{
+    const txt=box.querySelector('#defTxt').value.trim(); if(!txt){say('불량 내용을 적어 주세요');return;}
+    const b=box.querySelector('#defAdd'); b.disabled=true; b.textContent='저장 중…';
+    try{
+      const pid='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); let path='';
+      if(fi.files[0]){const blob=await shrink(fi.files[0]);path=t.d.id+'/'+pid+'.jpg';const up=await sb.storage.from(BUCKET).upload(path,blob,{contentType:'image/jpeg',upsert:true});if(up.error)throw up.error;}
+      const {error}=await sb.from(T_PHOTOS).insert({id:pid,data:{towerId:t.d.id,lineId:t.line?t.line.id:curId,slot:'defect',path,name:'불량메모',memo:txt,at:Date.now(),by:ME?(ME.name||ME.login):''}});
+      if(error)throw error;
+      await pullPhotos(true); say('📝 불량 메모를 등록했어요');
+    }catch(e){say('등록 실패: '+((e&&e.message)||e),true);b.disabled=false;b.textContent='등록';}
+  };
+}
 function photosChanged(){
+  try{refreshMemos();if(selT&&!card.hidden)paintDefects(selT);}catch(e){console.warn('memo',e);}
   if(!ledgerEl.hidden) renderLedger();
   if(towers.length&&!play){renderRail();}
   const b=card.querySelector('#openLedger'); if(b&&selT){const p=progress(selT);b.textContent=`📸 기별사진 · ${p.done}/${p.total}`;}
@@ -6206,9 +6271,10 @@ function loop(now){
     const take=(x0,y0,x1,y1)=>{const r=[x0,y0,x1,y1];for(let gx=Math.floor(x0/GR);gx<=Math.floor(x1/GR);gx++)for(let gy=Math.floor(y0/GR);gy<=Math.floor(y1/GR);gy++){const k=gx+','+gy;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(r);}};
     const place=(el,p,dy,force)=>{const [ew,eh]=sz(el),x0=p[0]-ew/2-pad,x1=p[0]+ew/2+pad,y1=p[1]+(dy||0)+pad,y0=y1-eh-2*pad;
       if(!force&&!free(x0,y0,x1,y1)){show(el,false);return false;}take(x0,y0,x1,y1);show(el,true);put(el,p,dy);return true;};
-    const hideT=t=>{show(t.tag,false);if(t.landTag)show(t.landTag,false);if(t.kudzuTag)show(t.kudzuTag,false);if(t.slopeTag)show(t.slopeTag,false);if(t.lowTag)show(t.lowTag,false);};
+    const hideT=t=>{show(t.tag,false);if(t.memoTag)show(t.memoTag,false);if(t.landTag)show(t.landTag,false);if(t.kudzuTag)show(t.kudzuTag,false);if(t.slopeTag)show(t.slopeTag,false);if(t.lowTag)show(t.lowTag,false);};
     // 선택한 철탑 → (전체 선로 보기면 선로 이름) → 가까운 철탑 순
-    if(selT&&selT.tag){const p=proj(selT.x,selT.y+selT.H+8,selT.z,w,h);if(p)place(selT.tag,p,0,true);else hideT(selT);}
+    const memoPut=(t,p)=>{if(!t.memoTag)return;const [,eh]=sz(t.tag),[mw,mh]=sz(t.memoTag),dy=-eh-8;const x0=p[0]-mw/2,y1=p[1]+dy;take(x0,y1-mh,x0+mw,y1);show(t.memoTag,true);put(t.memoTag,p,dy);};   // v21.130: 불량 메모는 번호표 바로 위
+    if(selT&&selT.tag){const p=proj(selT.x,selT.y+selT.H+8,selT.z,w,h);if(p){place(selT.tag,p,0,true);memoPut(selT,p);}else hideT(selT);}
     // v20.28: 산에 가려진 철탑 번호표는 숨김 · 전체 선로에선 가까이 볼 때 보고 있는 선로만
     const nowT=performance.now();
     if(!loop._t||nowT-loop._t>250){loop._t=nowT;
@@ -6229,6 +6295,7 @@ function loop(now){
     cand.forEach(([d2,t,p])=>{
       if(ALL){const near=d2<1600*1600?1:0;if(t._near!==near){t._near=near;t.tag.innerHTML=allTagHTML(t,near);t.tag._w=0;}}
       if(!place(t.tag,p,0)){hideT(t);return;}
+      memoPut(t,p);
       if(t.landTag||t.kudzuTag||t.slopeTag||t.lowTag){const g=proj(t.x,t.y,t.z,w,h);let dy=26;
         [t.landTag,t.kudzuTag,t.slopeTag,t.lowTag].forEach(el=>{if(!el)return;if(g){show(el,true);put(el,g,dy);dy+=22;}else show(el,false);});}
     });
