@@ -81,11 +81,14 @@ input[type=file]{display:none}
 const SUPABASE_URL="https://cyctshvdqhgdglkdehba.supabase.co", SUPABASE_KEY="sb_publishable_AyUXHnUPDy26XSHCINLZJg_h9EKL6Dx", T_LINES="tower3d_lines";
 const $=id=>document.getElementById(id);
 const ls={get:k=>{try{return localStorage.getItem(k);}catch(e){return null;}},set:(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}}};
+// 선로·번호·작업 내용·각·항목은 앱을 켜 둔 동안만 기억 — 껐다 켜면 처음부터 (사진에 넣을 내용 체크는 계속 기억)
+const ss={get:k=>{try{return sessionStorage.getItem(k);}catch(e){return null;}},set:(k,v)=>{try{sessionStorage.setItem(k,v);}catch(e){}}};
+try{['stamp-line','stamp-no','stamp-memo','stamp-leg','stamp-part','stamp-parttxt'].forEach(k=>localStorage.removeItem(k));}catch(e){}
 const stripTL=n=>String(n||'').replace(/\s*T\s*\/\s*L\s*$/i,'').trim();
 const isCT=lb=>/^C\/T/i.test(String(lb));
 const NO=lb=>isCT(lb)?String(lb):'No.'+lb;
 const PARTS=['수직구명줄','승탑 사다리','스텝볼트','기초','기초 볼트','접지','주주재','사재·보조재','상단 완금','중단 완금','하단 완금','애자련','점퍼선','가공지선','OPGW','댐퍼','항공장애등','항공장애표시구','번호찰·위험표지판','방조망·조류퇴치기','철탑 전경','주변 수목','작업 전','작업 중','작업 후'];
-let LEG=ls.get('stamp-leg')||'', PART=ls.get('stamp-part')||'';
+let LEG=ss.get('stamp-leg')||'', PART=ss.get('stamp-part')||'';
 let LINES=[], POS=null, ACC=null, ADDR='', addrAt=null, picked={line:null,no:null}, manual=false;
 
 /* ---------- 선로 자료: 3D 기별관리와 같은 서버 자료 (안 되면 이 휴대폰에 저장된 자료) ---------- */
@@ -108,13 +111,13 @@ async function loadLines(){
   }
 }
 function fillLines(){
-  const s=$('selLine'), cur=picked.line||ls.get('stamp-line');
+  const s=$('selLine'), cur=picked.line||ss.get('stamp-line');
   s.innerHTML='<option value="">선로 선택</option>'+LINES.map(l=>`<option value="${l.id}">${l.kv||''}kV ${stripTL(l.name)} T/L</option>`).join('');
   if(cur&&LINES.find(l=>l.id===cur))s.value=cur;
   fillNos();
 }
 function fillNos(){
-  const l=LINES.find(x=>x.id===$('selLine').value), s=$('selNo'), cur=picked.no||ls.get('stamp-no');
+  const l=LINES.find(x=>x.id===$('selLine').value), s=$('selNo'), cur=picked.no||ss.get('stamp-no');
   s.innerHTML='<option value="">번호 선택</option>'+(l?l.towers.map(d=>`<option value="${d.id}">${NO(d.label)}</option>`).join(''):'');
   if(l&&cur&&l.towers.find(d=>d.id===cur))s.value=cur;
   paint();
@@ -243,18 +246,18 @@ $('shoot').onclick=()=>$('cam').click();
 $('pick').onclick=()=>$('gal').click();
 $('cam').onchange=e=>{handle(e.target.files,true);e.target.value='';};
 $('gal').onchange=e=>{handle(e.target.files,false);e.target.value='';};
-$('selLine').onchange=()=>{manual=true;picked.line=$('selLine').value;picked.no=null;ls.set('stamp-line',picked.line);fillNos();};
-$('selNo').onchange=()=>{manual=true;picked.no=$('selNo').value;ls.set('stamp-no',picked.no);paint();};
+$('selLine').onchange=()=>{manual=true;picked.line=$('selLine').value;picked.no=null;ss.set('stamp-line',picked.line);fillNos();};
+$('selNo').onchange=()=>{manual=true;picked.no=$('selNo').value;ss.set('stamp-no',picked.no);paint();};
 $('autoPick').onchange=()=>{manual=false;ls.set('stamp-auto',$('autoPick').checked?'1':'0');autoPick();};
-$('memo').value=ls.get('stamp-memo')||'';
-$('memo').oninput=()=>{ls.set('stamp-memo',$('memo').value);paint();};
+$('memo').value=ss.get('stamp-memo')||'';
+$('memo').oninput=()=>{ss.set('stamp-memo',$('memo').value);paint();};
 try{const o=JSON.parse(ls.get('stamp-opt')||'null');if(o)document.querySelectorAll('[data-opt]').forEach(c=>{if(c.dataset.opt in o)c.checked=o[c.dataset.opt];});}catch(e){}
 document.querySelectorAll('[data-opt]').forEach(c=>c.onchange=()=>{ls.set('stamp-opt',JSON.stringify(OPT()));paint();});
 if(ls.get('stamp-auto')==='0')$('autoPick').checked=false;
-document.querySelectorAll('[data-leg]').forEach(b=>b.onclick=()=>{LEG=b.dataset.leg;ls.set('stamp-leg',LEG);fillParts();paint();});
-$('selPart').onchange=()=>{PART=$('selPart').value;ls.set('stamp-part',PART);fillParts();paint();if(PART==='__own')$('partTxt').focus();};
-$('partTxt').value=ls.get('stamp-parttxt')||'';
-$('partTxt').oninput=()=>{ls.set('stamp-parttxt',$('partTxt').value);paint();};
+document.querySelectorAll('[data-leg]').forEach(b=>b.onclick=()=>{LEG=b.dataset.leg;ss.set('stamp-leg',LEG);fillParts();paint();});
+$('selPart').onchange=()=>{PART=$('selPart').value;ss.set('stamp-part',PART);fillParts();paint();if(PART==='__own')$('partTxt').focus();};
+$('partTxt').value=ss.get('stamp-parttxt')||'';
+$('partTxt').oninput=()=>{ss.set('stamp-parttxt',$('partTxt').value);paint();};
 fillParts(); paint(); loadLines();
 </script>
 </body>
