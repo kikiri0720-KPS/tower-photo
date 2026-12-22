@@ -1,0 +1,11 @@
+{
+  "appId": "com.kps.photostamp",
+  "appName": "현장사진표기",
+  "webDir": "www",
+  "server": {
+    "url": "https://kikiri0720-kps.github.io/tower-photo/stamp.html?app=1",
+    "allowNavigation": ["kikiri0720-kps.github.io", "*.supabase.co"],
+    "cleartext": false
+  },
+  "android": { "allowMixedContent": false }
+}

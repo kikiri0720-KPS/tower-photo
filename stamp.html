@@ -201,8 +201,24 @@ async function stamp(file){
   const name=[l?stripTL(l.name):'현장사진',d?NO(d.label).replace('.',''):'',[LEG,partText()].filter(Boolean).join(''),`${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}${pad(t.getSeconds())}`].filter(Boolean).join('_').replace(/[^\w가-힣\-_.]/g,'')+'.jpg';
   return {blob,name};
 }
-function save(o){const a=document.createElement('a');a.href=URL.createObjectURL(o.blob);a.download=o.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);}
+const isApp=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+const CPP=()=>window.Capacitor&&window.Capacitor.Plugins||{};
+const b64of=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob);});
+// 앱(APK): 갤러리에 보이게 DCIM/현장사진 폴더에 저장 (안 되면 Documents/현장사진)
+async function saveApp(o){
+  const FS=CPP().Filesystem; if(!FS)return '';
+  const d=await b64of(o.blob);
+  try{await FS.writeFile({path:'DCIM/현장사진/'+o.name,data:d,directory:'EXTERNAL_STORAGE',recursive:true});return '갤러리 › 현장사진';}catch(e){}
+  try{await FS.writeFile({path:'Pictures/현장사진/'+o.name,data:d,directory:'EXTERNAL_STORAGE',recursive:true});return '갤러리 › 현장사진';}catch(e){}
+  try{await FS.writeFile({path:'현장사진/'+o.name,data:d,directory:'DOCUMENTS',recursive:true});return '내 파일 › Documents › 현장사진';}catch(e){}
+  return '';
+}
+async function save(o){
+  if(isApp){const w=await saveApp(o);$('msg').textContent=w?'✅ 저장했어요 · '+w:'저장하지 못했어요. 공유 버튼으로 보내 주세요.';return;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(o.blob);a.download=o.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);}
 async function share(o){
+  if(isApp){const FS=CPP().Filesystem,SH=CPP().Share;
+    if(FS&&SH){try{const w=await FS.writeFile({path:o.name,data:await b64of(o.blob),directory:'CACHE'});await SH.share({title:o.name,files:[w.uri],dialogTitle:'사진 보내기'});return;}catch(e){}}}
   const f=new File([o.blob],o.name,{type:'image/jpeg'});
   if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(e){}}else save(o);
 }
@@ -217,8 +233,9 @@ function addItem(o){
 async function handle(files,autoSave){
   if(!files||!files.length)return;
   $('msg').textContent='표기 넣는 중…';
-  for(const f of files){try{const o=await stamp(f);addItem(o);if(autoSave)save(o);}catch(e){$('msg').textContent='사진을 처리하지 못했어요: '+e.message;}}
-  $('msg').textContent=autoSave?'✅ 표기를 넣어 휴대폰에 저장했어요 (다운로드 폴더).':'✅ 표기를 넣었어요. 저장이나 공유를 눌러 주세요.';
+  let where='';
+  for(const f of files){try{const o=await stamp(f);addItem(o);if(autoSave){if(isApp)where=await saveApp(o);else save(o);}}catch(e){$('msg').textContent='사진을 처리하지 못했어요: '+e.message;return;}}
+  $('msg').textContent=autoSave?(isApp?(where?'✅ 표기를 넣어 저장했어요 · '+where:'✅ 표기를 넣었어요. 저장 버튼을 눌러 주세요.'):'✅ 표기를 넣어 휴대폰에 저장했어요 (다운로드 폴더).'):'✅ 표기를 넣었어요. 저장이나 공유를 눌러 주세요.';
 }
 
 /* ---------- 버튼 · 기억 ---------- */
