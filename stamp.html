@@ -39,7 +39,7 @@ input[type=file]{display:none}
 </head>
 <body>
 <h1>📷 현장사진 표기</h1>
-<p class="sub">사진을 찍으면 왼쪽 아래에 전압·선로명·No.·날짜·위치가 자동으로 들어가요.</p>
+<p class="sub">사진을 찍으면 왼쪽 아래에 전압·선로명·No.·각·날짜·좌표가 자동으로 들어가요.</p>
 
 <div class="card">
   <div class="near" id="near">📍 위치를 찾는 중…</div>
@@ -63,7 +63,6 @@ input[type=file]{display:none}
     <label><input type="checkbox" data-opt="line" checked>전압·선로·No.</label>
     <label><input type="checkbox" data-opt="part" checked>각·항목</label>
     <label><input type="checkbox" data-opt="time" checked>날짜·시간</label>
-    <label><input type="checkbox" data-opt="addr" checked>주소</label>
     <label><input type="checkbox" data-opt="gps" checked>좌표</label>
     <label><input type="checkbox" data-opt="memo" checked>작업 내용</label>
   </div>
@@ -154,7 +153,7 @@ async function getAddr(){
   paint();
 }
 if('geolocation' in navigator){
-  navigator.geolocation.watchPosition(p=>{POS=[p.coords.latitude,p.coords.longitude];ACC=p.coords.accuracy;autoPick();getAddr();paint();},
+  navigator.geolocation.watchPosition(p=>{POS=[p.coords.latitude,p.coords.longitude];ACC=p.coords.accuracy;autoPick();paint();},
     e=>{$('near').textContent=e.code===1?'📍 위치 권한이 꺼져 있어요. 휴대폰 설정에서 위치를 허용해 주세요.':'📍 위치를 받을 수 없어요.';},
     {enableHighAccuracy:true,maximumAge:5000,timeout:20000});
 }else $('near').textContent='📍 이 기기는 위치 기능을 쓸 수 없어요.';
@@ -167,7 +166,6 @@ function stampLines(when){
   if(o.line&&l)L.push(`${l.kv}kV ${stripTL(l.name)} T/L${d?' '+NO(d.label):''}`);
   const pt=partText(); if(o.part&&(LEG||pt))L.push([LEG,pt].filter(Boolean).join(' '));
   if(o.time){const t=when||new Date(),w='일월화수목금토'[t.getDay()];L.push(`${t.getFullYear()}.${pad(t.getMonth()+1)}.${pad(t.getDate())} (${w}) ${pad(t.getHours())}:${pad(t.getMinutes())}`);}
-  if(o.addr&&ADDR)L.push(ADDR);
   if(o.gps&&POS)L.push(`${POS[0].toFixed(6)}, ${POS[1].toFixed(6)}`);
   const m=$('memo').value.trim(); if(o.memo&&m)L.push(m);
   return L;
