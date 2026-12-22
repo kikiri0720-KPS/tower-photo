@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f2a30">
+<title>현장사진 표기</title>
+<style>
+:root{--ink:#1d2326;--sub:#5d686e;--line:#d9dee1;--bg:#f4f6f7;--card:#fff;--accent:#dd6a17;--ok:#2f7d4f}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 "Pretendard","Noto Sans KR",system-ui,sans-serif;color:var(--ink);background:var(--bg);padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 40px}
+h1{font-size:20px;margin:4px 0 2px}
+.sub{color:var(--sub);font-size:13px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.near{font-size:14px;color:var(--sub)}
+.near b{color:var(--ink)}
+label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+select,input[type=text]{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.auto{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips label{display:flex;align-items:center;gap:5px;margin:0;padding:6px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-size:13px;background:#fff}
+.shoot{display:block;width:100%;padding:18px;border:0;border-radius:14px;background:var(--accent);color:#fff;font:700 18px/1 inherit;margin:4px 0 8px}
+.shoot2{display:block;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font:600 14px/1 inherit}
+.preview{font:12px/1.5 ui-monospace,monospace;background:#1f2a30;color:#fff;border-radius:10px;padding:10px 12px;white-space:pre-wrap;margin-top:10px}
+.list{display:grid;gap:12px}
+.item img{width:100%;border-radius:10px;display:block}
+.item .acts{display:flex;gap:8px;margin-top:8px}
+.item .acts button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:#fff;font:600 14px inherit;color:var(--ink)}
+.item .acts button.pri{background:var(--ok);color:#fff;border-color:var(--ok)}
+.msg{font-size:13px;color:var(--sub);margin-top:6px}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<h1>📷 현장사진 표기</h1>
+<p class="sub">사진을 찍으면 왼쪽 아래에 전압·선로명·No.·날짜·위치가 자동으로 들어가요.</p>
+
+<div class="card">
+  <div class="near" id="near">📍 위치를 찾는 중…</div>
+  <div class="auto"><input type="checkbox" id="autoPick" checked><label for="autoPick" style="margin:0;color:var(--ink)">가까운 철탑 자동 선택 (300m 안)</label></div>
+  <label for="selLine">선로</label>
+  <select id="selLine"></select>
+  <div class="row">
+    <div><label for="selNo">철탑 번호</label><select id="selNo"></select></div>
+    <div><label for="memo">작업 내용 (선택)</label><input type="text" id="memo" placeholder="예: 정기순시"></div>
+  </div>
+  <label>사진에 넣을 내용</label>
+  <div class="chips">
+    <label><input type="checkbox" data-opt="line" checked>전압·선로·No.</label>
+    <label><input type="checkbox" data-opt="time" checked>날짜·시간</label>
+    <label><input type="checkbox" data-opt="addr" checked>주소</label>
+    <label><input type="checkbox" data-opt="gps" checked>좌표</label>
+    <label><input type="checkbox" data-opt="memo" checked>작업 내용</label>
+  </div>
+  <div class="preview" id="prev"></div>
+</div>
+
+<button class="shoot" id="shoot" type="button">📷 사진 찍기</button>
+<button class="shoot2" id="pick" type="button">🖼 갤러리 사진에 넣기</button>
+<input type="file" id="cam" accept="image/*" capture="environment">
+<input type="file" id="gal" accept="image/*" multiple>
+<p class="msg" id="msg"></p>
+
+<div class="list" id="list"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL="https://cyctshvdqhgdglkdehba.supabase.co", SUPABASE_KEY="sb_publishable_AyUXHnUPDy26XSHCINLZJg_h9EKL6Dx", T_LINES="tower3d_lines";
+const $=id=>document.getElementById(id);
+const ls={get:k=>{try{return localStorage.getItem(k);}catch(e){return null;}},set:(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}}};
+const stripTL=n=>String(n||'').replace(/\s*T\s*\/\s*L\s*$/i,'').trim();
+const isCT=lb=>/^C\/T/i.test(String(lb));
+const NO=lb=>isCT(lb)?String(lb):'No.'+lb;
+let LINES=[], POS=null, ACC=null, ADDR='', addrAt=null, picked={line:null,no:null}, manual=false;
+
+/* ---------- 선로 자료: 3D 기별관리와 같은 서버 자료 (안 되면 이 휴대폰에 저장된 자료) ---------- */
+function useLines(arr){
+  LINES=(arr||[]).filter(l=>l&&l.towers&&l.towers.length&&!['a','b','c'].includes(l.id))
+    .sort((a,b)=>(b.kv||0)-(a.kv||0)||stripTL(a.name).localeCompare(stripTL(b.name),'ko'));
+  fillLines(); autoPick();
+}
+async function loadLines(){
+  try{const c=JSON.parse(ls.get('tower3d-open-cache')||'null');if(c&&c.lines)useLines(c.lines);}catch(e){}
+  try{
+    const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}});
+    const {data,error}=await sb.from(T_LINES).select('id,data');
+    if(error)throw error;
+    const arr=data.map(r=>Object.assign({},r.data,{id:r.id}));
+    if(arr.length){useLines(arr);ls.set('stamp-lines',JSON.stringify(arr));}
+  }catch(e){
+    if(!LINES.length){try{useLines(JSON.parse(ls.get('stamp-lines')||'[]'));}catch(_){}}
+    if(!LINES.length)$('msg').textContent='선로 자료를 못 불러왔어요. 인터넷 연결을 확인해 주세요.';
+  }
+}
+function fillLines(){
+  const s=$('selLine'), cur=picked.line||ls.get('stamp-line');
+  s.innerHTML='<option value="">선로 선택</option>'+LINES.map(l=>`<option value="${l.id}">${l.kv||''}kV ${stripTL(l.name)} T/L</option>`).join('');
+  if(cur&&LINES.find(l=>l.id===cur))s.value=cur;
+  fillNos();
+}
+function fillNos(){
+  const l=LINES.find(x=>x.id===$('selLine').value), s=$('selNo'), cur=picked.no||ls.get('stamp-no');
+  s.innerHTML='<option value="">번호 선택</option>'+(l?l.towers.map(d=>`<option value="${d.id}">${NO(d.label)}</option>`).join(''):'');
+  if(l&&cur&&l.towers.find(d=>d.id===cur))s.value=cur;
+  paint();
+}
+
+/* ---------- GPS · 가까운 철탑 · 주소 ---------- */
+const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x));};
+function nearest(){
+  if(!POS)return null; let best=null;
+  LINES.forEach(l=>l.towers.forEach(d=>{if(d.gps&&d.gps.length===2){const m=hav(POS,d.gps);if(!best||m<best.m)best={l,d,m};}}));
+  return best;
+}
+function autoPick(){
+  const n=nearest(), el=$('near');
+  if(!POS){el.textContent='📍 위치를 찾는 중…';return;}
+  const acc=ACC?` · 오차 약 ${Math.round(ACC)}m`:'';
+  if(!n){el.innerHTML=`📍 현재 위치 잡힘${acc} · 위치가 기록된 철탑이 없어요`;return;}
+  el.innerHTML=`📍 가장 가까운 철탑: <b>${n.l.kv}kV ${stripTL(n.l.name)} T/L ${NO(n.d.label)}</b> (${n.m<1000?Math.round(n.m)+'m':(n.m/1000).toFixed(1)+'km'})${acc}`;
+  if($('autoPick').checked&&!manual&&n.m<=300){
+    if($('selLine').value!==n.l.id){$('selLine').value=n.l.id;picked.no=n.d.id;fillNos();}
+    if($('selNo').value!==n.d.id){$('selNo').value=n.d.id;paint();}
+  }
+}
+async function getAddr(){
+  if(!POS)return;
+  if(addrAt&&hav(addrAt,POS)<40)return;
+  addrAt=POS.slice();
+  try{
+    const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${POS[0]}&lon=${POS[1]}&accept-language=ko&zoom=18`);
+    const j=await r.json(), a=j.address||{};
+    const parts=[a.province||a.state,a.city,a.county,a.borough||a.city_district,a.town,a.suburb||a.quarter,a.village||a.hamlet,a.road,a.house_number].filter(Boolean);
+    const seen=new Set(); ADDR=parts.filter(p=>!seen.has(p)&&seen.add(p)).join(' ');
+    if(!ADDR&&j.display_name)ADDR=j.display_name.split(',').map(s=>s.trim()).filter(s=>!/^\d{5}$/.test(s)&&s!=='대한민국').reverse().join(' ');
+  }catch(e){ADDR='';}
+  paint();
+}
+if('geolocation' in navigator){
+  navigator.geolocation.watchPosition(p=>{POS=[p.coords.latitude,p.coords.longitude];ACC=p.coords.accuracy;autoPick();getAddr();paint();},
+    e=>{$('near').textContent=e.code===1?'📍 위치 권한이 꺼져 있어요. 휴대폰 설정에서 위치를 허용해 주세요.':'📍 위치를 받을 수 없어요.';},
+    {enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}else $('near').textContent='📍 이 기기는 위치 기능을 쓸 수 없어요.';
+
+/* ---------- 넣을 글자 ---------- */
+const OPT=()=>{const o={};document.querySelectorAll('[data-opt]').forEach(c=>o[c.dataset.opt]=c.checked);return o;};
+const pad=n=>String(n).padStart(2,'0');
+function stampLines(when){
+  const o=OPT(), L=[], l=LINES.find(x=>x.id===$('selLine').value), d=l&&l.towers.find(x=>x.id===$('selNo').value);
+  if(o.line&&l)L.push(`${l.kv}kV ${stripTL(l.name)} T/L${d?' '+NO(d.label):''}`);
+  if(o.time){const t=when||new Date(),w='일월화수목금토'[t.getDay()];L.push(`${t.getFullYear()}.${pad(t.getMonth()+1)}.${pad(t.getDate())} (${w}) ${pad(t.getHours())}:${pad(t.getMinutes())}`);}
+  if(o.addr&&ADDR)L.push(ADDR);
+  if(o.gps&&POS)L.push(`${POS[0].toFixed(6)}, ${POS[1].toFixed(6)}`);
+  const m=$('memo').value.trim(); if(o.memo&&m)L.push(m);
+  return L;
+}
+function paint(){const L=stampLines();$('prev').textContent=L.length?L.join('\n'):'(넣을 내용이 없어요)';}
+
+/* ---------- 사진에 그리기 ---------- */
+function loadImage(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>res({im,u});im.onerror=rej;im.src=u;});}
+async function stamp(file){
+  const {im,u}=await loadImage(file);
+  const W=im.naturalWidth,H=im.naturalHeight,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const c=cv.getContext('2d'); c.drawImage(im,0,0); URL.revokeObjectURL(u);
+  const L=stampLines(file.lastModified&&Date.now()-file.lastModified<6*3600000?new Date(file.lastModified):new Date());
+  if(L.length){
+    const base=Math.min(W,H), fs=Math.max(18,Math.round(base*.032)), lh=Math.round(fs*1.38), padX=Math.round(fs*.7), padY=Math.round(fs*.55), m=Math.round(base*.025);
+    c.font=`700 ${fs}px "Pretendard","Noto Sans KR",sans-serif`;
+    const bw=Math.min(W-m*2,Math.max(...L.map(s=>c.measureText(s).width))+padX*2), bh=L.length*lh+padY*2-(lh-fs), x0=m, y0=H-m-bh;
+    c.fillStyle='rgba(0,0,0,.55)'; c.beginPath(); (c.roundRect?c.roundRect(x0,y0,bw,bh,fs*.4):c.rect(x0,y0,bw,bh)); c.fill();
+    c.fillStyle='#dd6a17'; c.fillRect(x0,y0,Math.max(4,fs*.18),bh);
+    c.textBaseline='top';
+    L.forEach((s,i)=>{c.font=`${i===0?800:600} ${i===0?fs:Math.round(fs*.88)}px "Pretendard","Noto Sans KR",sans-serif`;
+      c.lineWidth=Math.max(2,fs*.08);c.strokeStyle='rgba(0,0,0,.6)';c.strokeText(s,x0+padX,y0+padY+i*lh,bw-padX*2);
+      c.fillStyle='#fff';c.fillText(s,x0+padX,y0+padY+i*lh,bw-padX*2);});
+  }
+  const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));
+  const l=LINES.find(x=>x.id===$('selLine').value), d=l&&l.towers.find(x=>x.id===$('selNo').value), t=new Date();
+  const name=[l?stripTL(l.name):'현장사진',d?NO(d.label).replace('.',''):'',`${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}${pad(t.getSeconds())}`].filter(Boolean).join('_').replace(/[^\w가-힣\-_.]/g,'')+'.jpg';
+  return {blob,name};
+}
+function save(o){const a=document.createElement('a');a.href=URL.createObjectURL(o.blob);a.download=o.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);}
+async function share(o){
+  const f=new File([o.blob],o.name,{type:'image/jpeg'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(e){}}else save(o);
+}
+function addItem(o){
+  const box=document.createElement('div');box.className='item card';
+  const img=document.createElement('img');img.src=URL.createObjectURL(o.blob);img.alt=o.name;
+  const acts=document.createElement('div');acts.className='acts';
+  const b1=document.createElement('button');b1.className='pri';b1.type='button';b1.textContent='💾 저장';b1.onclick=()=>save(o);
+  const b2=document.createElement('button');b2.type='button';b2.textContent='📤 공유 (카톡 등)';b2.onclick=()=>share(o);
+  acts.append(b1,b2);box.append(img,acts);$('list').prepend(box);
+}
+async function handle(files,autoSave){
+  if(!files||!files.length)return;
+  $('msg').textContent='표기 넣는 중…';
+  for(const f of files){try{const o=await stamp(f);addItem(o);if(autoSave)save(o);}catch(e){$('msg').textContent='사진을 처리하지 못했어요: '+e.message;}}
+  $('msg').textContent=autoSave?'✅ 표기를 넣어 휴대폰에 저장했어요 (다운로드 폴더).':'✅ 표기를 넣었어요. 저장이나 공유를 눌러 주세요.';
+}
+
+/* ---------- 버튼 · 기억 ---------- */
+$('shoot').onclick=()=>$('cam').click();
+$('pick').onclick=()=>$('gal').click();
+$('cam').onchange=e=>{handle(e.target.files,true);e.target.value='';};
+$('gal').onchange=e=>{handle(e.target.files,false);e.target.value='';};
+$('selLine').onchange=()=>{manual=true;picked.line=$('selLine').value;picked.no=null;ls.set('stamp-line',picked.line);fillNos();};
+$('selNo').onchange=()=>{manual=true;picked.no=$('selNo').value;ls.set('stamp-no',picked.no);paint();};
+$('autoPick').onchange=()=>{manual=false;ls.set('stamp-auto',$('autoPick').checked?'1':'0');autoPick();};
+$('memo').value=ls.get('stamp-memo')||'';
+$('memo').oninput=()=>{ls.set('stamp-memo',$('memo').value);paint();};
+try{const o=JSON.parse(ls.get('stamp-opt')||'null');if(o)document.querySelectorAll('[data-opt]').forEach(c=>{if(c.dataset.opt in o)c.checked=o[c.dataset.opt];});}catch(e){}
+document.querySelectorAll('[data-opt]').forEach(c=>c.onchange=()=>{ls.set('stamp-opt',JSON.stringify(OPT()));paint();});
+if(ls.get('stamp-auto')==='0')$('autoPick').checked=false;
+paint(); loadLines();
+</script>
+</body>
+</html>
