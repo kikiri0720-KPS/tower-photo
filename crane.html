@@ -114,7 +114,7 @@ details.card>summary{font-size:16px}
       <button id="bDemo" class="go" style="width:100%;margin-top:8px">서버 없이 예시 경간으로 보기</button>
     </div>
     <p class="note">위치는 근처에 선로가 있는지 확인할 때, 송전선로 근처에 정해진 시간(10분, 전선 바로 밑은 3분) 넘게 서 있을 때, [작업 예정]을 눌렀을 때만 관할 전력지사로 갑니다.</p>
-    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.121 <span id="natV"></span></p>
+    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.131 <span id="natV"></span></p>
   </details>
 </div>
 <div class="sheet" id="sh" hidden></div>
@@ -425,17 +425,23 @@ function paint(){
 function refresh(){evaluate();paint();draw3();}
 
 // ---------- 정차 감지 ----------
-const quietHere=()=>ST.pos&&ST.quiet.some(q=>hav(q,ST.pos)<50);
+const quietHere=()=>ST.pos&&ST.quiet.some(q=>hav(q,ST.pos)<100);
+/* v21.131: 한 번 알린 자리 200m 안에서는 12시간 동안 다시 띄우지 않음 (GPS가 흔들려 알림이 되풀이되던 문제) */
+const HOLD={get(){try{return JSON.parse(ls.get('oemul-alert')||'null');}catch(e){return null;}},set(v){ls.set('oemul-alert',v?JSON.stringify(v):'');},
+  on(){const a=HOLD.get();if(ST.test||!a||!ST.pos)return false;const age=Date.now()-a[2],d=hav([a[0],a[1]],ST.pos),ac=ST.acc||30;
+    return age>=0&&age<12*3600e3&&(d<=200||(ac>80&&d<=200+2*ac));}};
 function dwell(){
   if(!ls.get('oemul-setup'))return;
   if(!M||!ST.pos||ST.planned){$('dwB').style.width='0';$('dwN').textContent=ST.planned?'작업 예정을 알렸어요. 이 현장에서는 근처 알림을 더 띄우지 않아요.':'송전선로 근처에 서 있으면 시간을 잽니다. 지나가는 동안엔 알리지 않아요.';return;}
-  if(!ST.anchor||hav(ST.anchor,ST.pos)>25){if(ST.auto){ST.auto=false;report('done');}ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
+  if(!ST.anchor||hav(ST.anchor,ST.pos)>Math.max(25,Math.min(120,(ST.acc||0)*1.5))){const stay=HOLD.on();if(!stay&&!ST.test)HOLD.set(null);if(ST.auto&&!stay){ST.auto=false;report('done');}ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
   const lim=(ST.res.h<=30?3:10)*60,sec=(Date.now()-ST.since)/1000*(ST.test?10:1),pct=Math.min(100,sec/lim*100);
   $('dwB').style.width=pct+'%';
   $('dwN').textContent=quietHere()?'이 자리는 [작업 아님]으로 표시했어요.':`이 자리에 ${mmss(sec)}째 서 있어요 · ${lim/60}분이 되면 알려 드려요${ST.res.h<=30?' (전선 바로 밑이라 짧게)':''}`;
   if(quietHere())return;
-  if(ST.stage==='idle'&&sec>=lim/2){ST.stage='pre';toast('🔕 근처에 송전선로가 있어요');}
-  if(ST.stage!=='alert'&&sec>=lim&&sec>=ST.snooze){ST.stage='alert';if(!ST.auto)autoReport();showAlert(sec);}
+  if(ST.stage==='idle'&&sec>=lim/2){ST.stage='pre';if(!HOLD.on())toast('🔕 근처에 송전선로가 있어요');}
+  if(ST.stage!=='alert'&&sec>=lim&&sec>=ST.snooze){ST.stage='alert';if(!ST.auto)autoReport();
+    const a=HOLD.get(),again=HOLD.on()&&!(ST.res.h<=30&&a[3]>30);   // 전선 바로 밑으로 옮겨 온 경우만 한 번 더
+    if(!again){if(!ST.test)HOLD.set([ST.pos[0],ST.pos[1],Date.now(),ST.res.h]);showAlert(sec);}}
 }
 setInterval(dwell,1000);
 /* v21.111: 정차 시간이 차면 버튼을 안 눌러도 위치·장비를 관할 근무자에게 자동으로 보냄 (장비를 안 골랐으면 '미확인')
@@ -455,7 +461,7 @@ function showAlert(sec){
   notify(`⚠ 근처에 ${sp.kv}kV 송전선로가 있어요`,`전선까지 약 ${Math.round(ST.res.h)}m · 작업하실 예정이면 앱을 열어 [작업 예정]을 눌러 주세요`);
   $('a1').onclick=planForm;
   $('a2').onclick=()=>{if(ST.auto){ST.auto=false;report('done');}ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));natQuiet();ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
-  $('a3').onclick=()=>{ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
+  $('a3').onclick=()=>{if(!ST.test)HOLD.set(null);ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
 }
 function planForm(){
   if(!M){toast('송전선로 100m 안에서만 알릴 수 있어요');return;}

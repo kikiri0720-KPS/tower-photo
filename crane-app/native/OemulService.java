@@ -150,10 +150,21 @@ public class OemulService extends Service implements LocationListener {
             JSONArray q = new JSONArray(p.getString("quiet", "[]"));
             for (int i = 0; i < q.length(); i++) {
                 JSONArray a = q.getJSONArray(i);
-                if (dist(a.getDouble(0), a.getDouble(1), la, ln) < 50) return true;
+                if (dist(a.getDouble(0), a.getDouble(1), la, ln) < 100) return true;   // 50m → 100m: 위치가 흔들려도 [작업 아님]이 풀리지 않게
             }
         } catch (Exception e) { }
         return false;
+    }
+
+    /* v21.131: 같은 자리에서 알림이 되풀이되던 문제 — GPS가 흔들려 "움직였다 다시 섰다"로 보여도,
+       한 번 알린 자리 200m 안에서는 12시간 동안 다시 울리지 않음 (자리는 저장해 두어 서비스가 다시 켜져도 유지) */
+    static final double HOLD_M = 200;
+    static final long HOLD_MS = 12 * 3600000L;
+    static boolean held(SharedPreferences p, double la, double ln, float acc, long now) {
+        long at = p.getLong("alAt", 0);
+        if (at <= 0 || now - at < 0 || now - at > HOLD_MS) return false;
+        double d = dist(Double.parseDouble(p.getString("alLat", "0")), Double.parseDouble(p.getString("alLng", "0")), la, ln);
+        return d <= HOLD_M || (acc > 80 && d <= HOLD_M + 2 * acc);   // 오차가 큰 위치 한 번으로 떠났다고 보지 않음
     }
 
     private void check() {
@@ -167,7 +178,9 @@ public class OemulService extends Service implements LocationListener {
         long now = System.currentTimeMillis();
         double moveLim = Math.max(30, Math.min(120, (loc.hasAccuracy() ? loc.getAccuracy() : 30) * 1.5));
         if (!hasAnchor || dist(aLat, aLng, la, ln) > moveLim) {   // 움직였으면 새로 잼 (위치 오차만큼은 흔들려도 정차로 봄)
-            if (autoSent) { autoSent = false; final SharedPreferences fp = p; new Thread(() -> report(this, fp, "done", "")).start(); }
+            boolean stay = held(p, la, ln, loc.hasAccuracy() ? loc.getAccuracy() : 30f, now);
+            if (!stay && p.getLong("alAt", 0) > 0) p.edit().remove("alAt").apply();     // 정말 떠났으면 다음 현장에서는 다시 알림
+            if (!stay && (autoSent || p.getBoolean("auto", false))) { autoSent = false; p.edit().putBoolean("auto", false).apply(); final SharedPreferences fp = p; new Thread(() -> report(this, fp, "done", "")).start(); }
             hasAnchor = true; aLat = la; aLng = ln; since = now; span = null; spanTried = false; alerted = false; spanAt = 0;
             p.edit().putString("aLat", String.valueOf(la)).putString("aLng", String.valueOf(ln)).apply();
             status(IDLE);   // 선로와 상관없는 상태는 한 문구로 고정 → 알림이 계속 바뀌며 뜨지 않게
@@ -210,8 +223,14 @@ public class OemulService extends Service implements LocationListener {
         alerted = true;
         p.edit().putString("spanName", sp.optString("line_name", "송전선로")).putInt("kv", sp.optInt("kv", 154))
             .putFloat("dist", (float) d).putString("aLat", String.valueOf(aLat)).putString("aLng", String.valueOf(aLng)).apply();
-        if (!appVisible) showAlert(this, sp.optInt("kv", 154), d, sec);
-        new Thread(() -> { if (report(this, prefs(this), "planned", AUTO_WORK)) autoSent = true; }).start();
+        // 이미 알린 자리면 조용히 위치만 갱신 (근무자 폰에도 새 알림이 가지 않음). 전선 바로 밑(30m)으로 옮겨 온 경우만 한 번 더 알림
+        boolean again = held(p, la, ln, loc.hasAccuracy() ? loc.getAccuracy() : 30f, now) && !(d <= 30 && p.getFloat("alD", 0f) > 30f);
+        if (!again) {
+            p.edit().putString("alLat", String.valueOf(aLat)).putString("alLng", String.valueOf(aLng))
+                .putLong("alAt", now).putFloat("alD", (float) d).apply();
+            if (!appVisible) showAlert(this, sp.optInt("kv", 154), d, sec);
+        }
+        new Thread(() -> { if (report(this, prefs(this), "planned", AUTO_WORK)) { autoSent = true; prefs(this).edit().putBoolean("auto", true).apply(); } }).start();
     }
 
     static void showAlert(Context c, int kv, double d, long sec) {

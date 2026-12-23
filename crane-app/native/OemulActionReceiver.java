@@ -38,7 +38,7 @@ public class OemulActionReceiver extends BroadcastReceiver {
                     q.put(a);
                     JSONArray keep = new JSONArray();
                     for (int i = Math.max(0, q.length() - 30); i < q.length(); i++) keep.put(q.get(i));
-                    p.edit().putString("quiet", keep.toString()).apply();
+                    p.edit().putString("quiet", keep.toString()).putBoolean("auto", false).apply();
                     OemulService.report(ctx, p, "done", "");
                     android.app.NotificationManager nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                     nm.cancel(OemulService.ID_ALERT);
