@@ -31,7 +31,7 @@ import java.net.URL;
 /**
  * 외물접촉 기사 앱 — 앱을 열지 않아도 동작하는 백그라운드 감시 (v21.121)
  * 송전선로 100m 안에 10분(전선 바로 밑 30m 안은 3분) 넘게 서 있으면
- * 관할 근무자에게 자동으로 알리고, 휴대폰 알림에 [장비 사용 예정] [작업 아님] 버튼을 띄움.
+ * 관할 근무자에게 자동으로 알리고, 휴대폰 알림에 [장비 사용 예정] [작업 없음] 버튼을 띄움.
  */
 public class OemulService extends Service implements LocationListener {
     static final String CH_RUN = "oemul_run_min", CH_ALERT = "oemul_alert";   // 감시 채널을 새 이름으로: 예전 채널 설정이 남아 알림이 떠 보이던 문제
@@ -145,12 +145,16 @@ public class OemulService extends Service implements LocationListener {
         return r[0];
     }
 
-    static boolean quietHere(SharedPreferences p, double la, double ln) {
+    /* v21.132: [작업 없음]을 누른 자리 — 100m 안은 계속, 300m 안은 누른 뒤 12시간 동안 알리지 않음 (전선 밑으로 옮겨도) */
+    static final double QUIET_M = 100, QUIET_DAY_M = 300;
+    static boolean quietHere(SharedPreferences p, double la, double ln, float acc) {
         try {
             JSONArray q = new JSONArray(p.getString("quiet", "[]"));
             for (int i = 0; i < q.length(); i++) {
                 JSONArray a = q.getJSONArray(i);
-                if (dist(a.getDouble(0), a.getDouble(1), la, ln) < 100) return true;   // 50m → 100m: 위치가 흔들려도 [작업 아님]이 풀리지 않게
+                double d = dist(a.getDouble(0), a.getDouble(1), la, ln);
+                long at = a.optLong(2, 0), age = System.currentTimeMillis() - at;      // 셋째 값: 누른 시각 (예전 기록에는 없음)
+                if (d < QUIET_M || (at > 0 && age >= 0 && age < HOLD_MS && d < QUIET_DAY_M + (acc > 80 ? acc : 0))) return true;
             }
         } catch (Exception e) { }
         return false;
@@ -191,7 +195,7 @@ public class OemulService extends Service implements LocationListener {
             if (dist(pl, pn, la, ln) < 300) { status("작업 예정을 알린 현장이에요 · 이 근처에선 다시 알리지 않아요"); return; }
             p.edit().putBoolean("planned", false).apply();         // 현장에서 멀리 벗어나면 다음 현장을 위해 풀어 둠
         }
-        if (quietHere(p, la, ln)) { status("[작업 아님]으로 표시한 자리예요"); return; }
+        if (quietHere(p, la, ln, loc.hasAccuracy() ? loc.getAccuracy() : 30f)) { status("[작업 없음]으로 표시한 자리예요"); return; }
         long sec = (now - since) / 1000;
         if (sec < 60) { status(IDLE); return; }   // 지나가는 중엔 서버에 묻지도 않음
         if (!spanTried) {
@@ -249,7 +253,7 @@ public class OemulService extends Service implements LocationListener {
             .setAutoCancel(false).setContentIntent(openApp(c))
             .setVibrate(new long[]{0, 400, 150, 400, 150, 400})
             .addAction(0, "장비 사용 예정", PendingIntent.getBroadcast(c, 11, plan, fl))
-            .addAction(0, "작업 아님", PendingIntent.getBroadcast(c, 12, quiet, fl))
+            .addAction(0, "작업 없음", PendingIntent.getBroadcast(c, 12, quiet, fl))
             .build();
         try { ((NotificationManager) c.getSystemService(NOTIFICATION_SERVICE)).notify(ID_ALERT, n); } catch (Exception e) { }
     }

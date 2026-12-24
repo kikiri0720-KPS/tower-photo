@@ -30,7 +30,14 @@ public class OemulBridge {
         e.apply();
     }
     @JavascriptInterface public boolean isPlanned() { return OemulService.prefs(a).getBoolean("planned", false); }
-    @JavascriptInterface public void setQuiet(String json) { OemulService.prefs(a).edit().putString("quiet", json).apply(); }
+    @JavascriptInterface public void setQuiet(String json) {
+        SharedPreferences p = OemulService.prefs(a);
+        p.edit().putString("quiet", json).apply();
+        try {   // 앱 화면에서 [작업 없음]을 눌렀으면 떠 있던 휴대폰 알림도 지움
+            if (OemulService.quietHere(p, Double.parseDouble(p.getString("lat", "0")), Double.parseDouble(p.getString("lng", "0")), 30f))
+                ((android.app.NotificationManager) a.getSystemService(android.content.Context.NOTIFICATION_SERVICE)).cancel(OemulService.ID_ALERT);
+        } catch (Exception e) { }
+    }
     @JavascriptInterface public String getQuiet() { return OemulService.prefs(a).getString("quiet", "[]"); }
     @JavascriptInterface public boolean bgAllowed() {
         if (Build.VERSION.SDK_INT < 29) return OemulService.hasLoc(a);

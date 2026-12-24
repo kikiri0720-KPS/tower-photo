@@ -6,7 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import org.json.JSONArray;
 
-/** 알림 버튼: [장비 사용 예정] → 관할 근무자(3D 기별관리)에게 새 알림, [작업 아님] → 이 자리 다시 안 알림 */
+/** 알림 버튼: [장비 사용 예정] → 관할 근무자(3D 기별관리)에게 새 알림, [작업 없음] → 이 자리 다시 안 알림 */
 public class OemulActionReceiver extends BroadcastReceiver {
     static final String PLAN = "com.kps.oemul.PLAN", QUIET = "com.kps.oemul.QUIET";
     static final String PLAN_WORK = "장비 사용 예정 (알림에서 누름)";
@@ -33,9 +33,16 @@ public class OemulActionReceiver extends BroadcastReceiver {
                     }
                 } else if (QUIET.equals(act)) {
                     JSONArray q = new JSONArray(p.getString("quiet", "[]"));
-                    JSONArray a = new JSONArray();
-                    a.put(Double.parseDouble(p.getString("aLat", "0"))); a.put(Double.parseDouble(p.getString("aLng", "0")));
-                    q.put(a);
+                    // 알림이 울린 자리와 지금 자리를 함께 적음: 조금 움직인 뒤에 눌러도 두 곳 다 조용히
+                    long now = System.currentTimeMillis();
+                    String[][] at = {{p.getString("alLat", p.getString("aLat", "0")), p.getString("alLng", p.getString("aLng", "0"))}, {p.getString("lat", "0"), p.getString("lng", "0")}};
+                    double[] one = null;
+                    for (String[] s : at) {
+                        double la = Double.parseDouble(s[0]), ln = Double.parseDouble(s[1]);
+                        if ((la == 0 && ln == 0) || (one != null && OemulService.dist(one[0], one[1], la, ln) < 30)) continue;
+                        one = new double[]{la, ln};
+                        q.put(new JSONArray().put(la).put(ln).put(now));
+                    }
                     JSONArray keep = new JSONArray();
                     for (int i = Math.max(0, q.length() - 30); i < q.length(); i++) keep.put(q.get(i));
                     p.edit().putString("quiet", keep.toString()).putBoolean("auto", false).apply();

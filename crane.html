@@ -114,7 +114,7 @@ details.card>summary{font-size:16px}
       <button id="bDemo" class="go" style="width:100%;margin-top:8px">서버 없이 예시 경간으로 보기</button>
     </div>
     <p class="note">위치는 근처에 선로가 있는지 확인할 때, 송전선로 근처에 정해진 시간(10분, 전선 바로 밑은 3분) 넘게 서 있을 때, [작업 예정]을 눌렀을 때만 관할 전력지사로 갑니다.</p>
-    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.131 <span id="natV"></span></p>
+    <p class="note" style="text-align:right;margin:2px 0 0">화면 버전 v21.132 <span id="natV"></span></p>
   </details>
 </div>
 <div class="sheet" id="sh" hidden></div>
@@ -170,7 +170,11 @@ const legal=kv=>{const vg=kv/Math.sqrt(3);return (300+(vg>50?Math.ceil((vg-50)/1
 // ---------- 상태 ----------
 const ST={pos:null,acc:null,test:false,span:null,spanAt:0,spanPos:null,anchor:null,since:0,stage:'idle',snooze:0,quiet:JSON.parse(ls.get('oemul-quiet')||'[]'),planned:ls.get('oemul-planned')==='1',snd:false,ac:null,lastDanger:0,res:null,dangerSent:false};
 try{$('natV').textContent=NAT?(NAT.bgAllowed()?'· 앱 안 열어도 감시 켜짐 ✔':'· 감시 대기 (위치 [항상 허용] 필요)'):(CP?'· 예전 앱 (새 APK를 받으면 앱 안 열어도 알림)':'');}catch(e){}
-if(NAT){try{if(NAT.isPlanned()){ST.planned=true;ls.set('oemul-planned','1');}const nq=JSON.parse(NAT.getQuiet()||'[]');if(nq.length>ST.quiet.length){ST.quiet=nq;ls.set('oemul-quiet',JSON.stringify(nq));}}catch(e){}}
+if(NAT){try{if(NAT.isPlanned()){ST.planned=true;ls.set('oemul-planned','1');}}catch(e){}}
+/* v21.132: 휴대폰 알림에서 누른 [작업 없음]과 앱 화면에서 누른 것을 합침 (개수로만 비교해 한쪽이 지워지던 문제) */
+function mergeQuiet(){if(!NAT)return;try{const k=new Set(ST.quiet.map(q=>q[0]+','+q[1])),add=JSON.parse(NAT.getQuiet()||'[]').filter(q=>!k.has(q[0]+','+q[1]));
+  if(add.length){ST.quiet=ST.quiet.concat(add).sort((a,b)=>(a[2]||0)-(b[2]||0)).slice(-30);ls.set('oemul-quiet',JSON.stringify(ST.quiet));}}catch(e){}}
+mergeQuiet();document.addEventListener('visibilitychange',()=>{if(!document.hidden)mergeQuiet();});
 const NEAR_M=100;   // 이 거리(m) 안에 들어와야 '송전선로 근처'로 봄
 const mmss=s=>Math.floor(s/60)+'분 '+String(Math.floor(s%60)).padStart(2,'0')+'초';
 const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(x)));};
@@ -425,7 +429,9 @@ function paint(){
 function refresh(){evaluate();paint();draw3();}
 
 // ---------- 정차 감지 ----------
-const quietHere=()=>ST.pos&&ST.quiet.some(q=>hav(q,ST.pos)<100);
+/* v21.132: [작업 없음]을 누른 자리 — 100m 안은 계속, 300m 안은 누른 뒤 12시간 동안 알리지 않음 */
+const quietAt=(q,p,ac)=>{const d=hav(q,p),age=Date.now()-(q[2]||0);return d<100||(q[2]>0&&age>=0&&age<12*3600e3&&d<300+(ac>80?ac:0));};
+const quietHere=()=>ST.pos&&ST.quiet.some(q=>quietAt(q,ST.pos,ST.acc||30));
 /* v21.131: 한 번 알린 자리 200m 안에서는 12시간 동안 다시 띄우지 않음 (GPS가 흔들려 알림이 되풀이되던 문제) */
 const HOLD={get(){try{return JSON.parse(ls.get('oemul-alert')||'null');}catch(e){return null;}},set(v){ls.set('oemul-alert',v?JSON.stringify(v):'');},
   on(){const a=HOLD.get();if(ST.test||!a||!ST.pos)return false;const age=Date.now()-a[2],d=hav([a[0],a[1]],ST.pos),ac=ST.acc||30;
@@ -436,8 +442,8 @@ function dwell(){
   if(!ST.anchor||hav(ST.anchor,ST.pos)>Math.max(25,Math.min(120,(ST.acc||0)*1.5))){const stay=HOLD.on();if(!stay&&!ST.test)HOLD.set(null);if(ST.auto&&!stay){ST.auto=false;report('done');}ST.anchor=ST.pos.slice();ST.since=Date.now();ST.stage='idle';ST.snooze=0;$('sh').hidden=true;}
   const lim=(ST.res.h<=30?3:10)*60,sec=(Date.now()-ST.since)/1000*(ST.test?10:1),pct=Math.min(100,sec/lim*100);
   $('dwB').style.width=pct+'%';
-  $('dwN').textContent=quietHere()?'이 자리는 [작업 아님]으로 표시했어요.':`이 자리에 ${mmss(sec)}째 서 있어요 · ${lim/60}분이 되면 알려 드려요${ST.res.h<=30?' (전선 바로 밑이라 짧게)':''}`;
-  if(quietHere())return;
+  $('dwN').textContent=quietHere()?'이 자리는 [작업 없음]으로 표시했어요.':`이 자리에 ${mmss(sec)}째 서 있어요 · ${lim/60}분이 되면 알려 드려요${ST.res.h<=30?' (전선 바로 밑이라 짧게)':''}`;
+  if(quietHere()){if(ST.stage==='alert'){ST.stage='idle';if($('a2'))$('sh').hidden=true;}return;}   // 알림에서 눌렀으면 화면에 뜬 창도 닫음
   if(ST.stage==='idle'&&sec>=lim/2){ST.stage='pre';if(!HOLD.on())toast('🔕 근처에 송전선로가 있어요');}
   if(ST.stage!=='alert'&&sec>=lim&&sec>=ST.snooze){ST.stage='alert';if(!ST.auto)autoReport();
     const a=HOLD.get(),again=HOLD.on()&&!(ST.res.h<=30&&a[3]>30);   // 전선 바로 밑으로 옮겨 온 경우만 한 번 더
@@ -456,11 +462,11 @@ function showAlert(sec){
   <p>이곳에 ${mmss(sec)}째 서 있어요. 전선까지 수평으로 약 ${Math.round(ST.res.h)}m예요. 붐이나 와이어가 전선 가까이 가면 닿지 않아도 감전될 수 있어요.</p>
   <p>이 위치와 장비(${S.eq?escH(EQN[S.eq]):'미확인'})는 관할 전력지사 근무자에게 자동으로 알려졌어요.</p>
   <p><b>여기서 작업하실 예정이면 [작업 예정]을 눌러 주세요.</b> 관할 전력지사 근무자에게 알려 안전하게 작업하도록 도와드리고, 그 뒤로는 이 알림을 다시 띄우지 않아요.</p>
-  <div class="btns"><button class="go" id="a1">작업 예정</button><button id="a2">작업 아님</button><button id="a3">5분 뒤 다시</button></div>`);
+  <div class="btns"><button class="go" id="a1">작업 예정</button><button id="a2">작업 없음</button><button id="a3">5분 뒤 다시</button></div>`);
   try{navigator.vibrate&&navigator.vibrate([300,100,300]);}catch(e){}
   notify(`⚠ 근처에 ${sp.kv}kV 송전선로가 있어요`,`전선까지 약 ${Math.round(ST.res.h)}m · 작업하실 예정이면 앱을 열어 [작업 예정]을 눌러 주세요`);
   $('a1').onclick=planForm;
-  $('a2').onclick=()=>{if(ST.auto){ST.auto=false;report('done');}ST.quiet.push(ST.pos.slice());ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));natQuiet();ST.stage='idle';$('sh').hidden=true;toast('이 자리는 다시 알리지 않아요');};
+  $('a2').onclick=()=>{if(ST.auto){ST.auto=false;report('done');}mergeQuiet();ST.quiet.push([ST.pos[0],ST.pos[1],Date.now()]);ST.quiet=ST.quiet.slice(-30);ls.set('oemul-quiet',JSON.stringify(ST.quiet.slice(-30)));natQuiet();ST.stage='idle';$('sh').hidden=true;toast('작업 없음으로 표시했어요. 이 근처에서는 다시 알리지 않아요');};
   $('a3').onclick=()=>{if(!ST.test)HOLD.set(null);ST.snooze=sec+300;ST.stage='pre';$('sh').hidden=true;};
 }
 function planForm(){
@@ -650,7 +656,7 @@ $('bTgo').onclick=()=>{const la=parseFloat($('tla').value),ln=parseFloat($('tln'
 function startTest(la,ln){
   ST.demo=false;ST.test=true;ST.anchor=null;ST.span=null;ST.spanAt=0;ST.stage='idle';ST.snooze=0;ST.err='';
   ST.planned=false;ls.set('oemul-planned','');natPlan(0);            // 예전에 [작업 예정]을 눌러 둔 게 남아 있으면 시험 알림이 안 떴음
-  ST.quiet=ST.quiet.filter(q=>hav(q,[la,ln])>=50);ls.set('oemul-quiet',JSON.stringify(ST.quiet));natQuiet();   // 그 자리 [작업 아님]도 지움
+  mergeQuiet();ST.quiet=ST.quiet.filter(q=>!quietAt(q,[la,ln],5));ls.set('oemul-quiet',JSON.stringify(ST.quiet));natQuiet();   // 그 자리 [작업 없음]도 지움
   if(!ls.get('oemul-setup'))ls.set('oemul-setup','1');natSync();   // 첫 화면 입력 전이면 정차 시간을 안 잼
   $('sh').hidden=true;$('testBar').hidden=false;$('testTx').textContent='🧪 시험 모드 · 서버에서 근처 선로 찾는 중…';
   if(R3)R3.first=true;onPos(la,ln,5);fetchSpan(true).then(testInfo);
