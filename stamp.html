@@ -33,6 +33,10 @@ select,input[type=text],input[type=password]{width:100%;font:inherit;padding:10p
 .item .acts{display:flex;gap:8px;margin-top:8px}
 .item .acts button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:#fff;font:600 14px inherit;color:var(--ink)}
 .item .acts button.pri{background:var(--ok);color:#fff;border-color:var(--ok)}
+.saveall{display:block;width:100%;padding:16px;border:0;border-radius:14px;background:var(--ok);color:#fff;font:700 16px/1 inherit;margin:4px 0 12px}
+.saveall[hidden]{display:none}
+.saveall:disabled{opacity:.6}
+.item .acts button.done{background:#eef6f0;color:var(--ok);border-color:#cfe3d6}
 .msg{font-size:13px;color:var(--sub);margin-top:6px}
 input[type=file]{display:none}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -79,6 +83,7 @@ input[type=file]{display:none}
 <input type="file" id="gal" accept="image/*" multiple>
 <p class="msg" id="msg"></p>
 
+<button class="saveall" id="saveAll" type="button" hidden></button>
 <div class="list" id="list"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -337,8 +342,26 @@ async function saveApp(o){
 }
 function saveWeb(o){const a=document.createElement('a');a.href=URL.createObjectURL(o.blob);a.download=o.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);}
 async function save(o){
-  if(isApp){const w=await saveApp(o);$('msg').textContent=w?'✅ 저장했어요 · '+w:'저장하지 못했어요. 공유 버튼으로 보내 주세요.';return;}
-  saveWeb(o);
+  if(isApp){const w=await saveApp(o);if(w)markSaved(o);$('msg').textContent=w?'✅ 저장했어요 · '+w:'저장하지 못했어요. 공유 버튼으로 보내 주세요.';return;}
+  saveWeb(o);markSaved(o);
+}
+/* v21.134: [모두 저장] — 아직 저장하지 않은 사진을 한 번에 */
+const PEND=[]; let savingAll=false;
+function paintAll(){const b=$('saveAll');b.hidden=!PEND.length;b.disabled=savingAll;if(!savingAll)b.textContent='💾 모두 저장 ('+PEND.length+'장)';}
+function markSaved(o){const i=PEND.indexOf(o);if(i>=0)PEND.splice(i,1);if(o.btn){o.btn.textContent='✅ 저장됨';o.btn.className='done';}paintAll();}
+async function saveAll(){
+  if(savingAll||!PEND.length)return; savingAll=true; paintAll();
+  const todo=PEND.slice(); let ok=0,where='';
+  for(const o of todo){
+    $('saveAll').textContent='저장하는 중… '+(ok+1)+' / '+todo.length;
+    try{
+      if(isApp){const w=await saveApp(o);if(w){where=w;ok++;markSaved(o);}}
+      else{saveWeb(o);ok++;markSaved(o);await new Promise(r=>setTimeout(r,350));}   // 너무 빨리 이어 받으면 브라우저가 몇 장을 빠뜨림
+    }catch(e){}
+  }
+  savingAll=false; paintAll();
+  const bad=todo.length-ok;
+  $('msg').textContent=(ok?'✅ '+ok+'장 저장했어요 · '+(isApp?where:'다운로드 폴더'):'')+(bad?(ok?' · ':'')+'⚠ '+bad+'장은 저장하지 못했어요. 다시 눌러 주세요.':'');
 }
 async function share(o){
   if(isApp){const FS=CPP().Filesystem,SH=CPP().Share;
@@ -351,9 +374,10 @@ function addItem(o,note){
   const img=document.createElement('img');img.src=URL.createObjectURL(o.blob);img.alt=o.name;
   const cap=document.createElement('div');cap.className='cap';cap.textContent=o.name+(note?' · '+note:'');
   const acts=document.createElement('div');acts.className='acts';
-  const b1=document.createElement('button');b1.className='pri';b1.type='button';b1.textContent='💾 저장';b1.onclick=()=>save(o);
+  const b1=document.createElement('button');b1.className='pri';b1.type='button';b1.textContent='💾 저장';b1.onclick=()=>save(o);o.btn=b1;
   const b2=document.createElement('button');b2.type='button';b2.textContent='📤 공유 (카톡 등)';b2.onclick=()=>share(o);
   acts.append(b1,b2);box.append(img,cap,acts);$('list').prepend(box);
+  PEND.push(o);paintAll();
 }
 async function handle(files,autoSave){
   files=Array.from(files||[]); if(!files.length)return;   // 목록을 먼저 복사 — 여러 장 골라도 첫 장만 처리되던 문제
@@ -365,11 +389,11 @@ async function handle(files,autoSave){
     try{const r=await toLedger(o);if(r==='up'){up++;note='✅ 기별에 올림';}}catch(e){fail=(e&&e.message)||String(e);note='⚠ 기별 올리기 실패';}
     try{if(await toDefect(o)==='up'){defUp++;note=(note?note+' · ':'')+'📝 불량 메모 등록';}}catch(e){fail=(e&&e.message)||String(e);note=(note?note+' · ':'')+'⚠ 불량 메모 실패';}
     addItem(o,note);
-    if(autoSave){if(isApp)where=await saveApp(o);else saveWeb(o);}
+    if(autoSave){if(isApp){where=await saveApp(o);if(where)markSaved(o);}else{saveWeb(o);markSaved(o);}}
   }
   const parts=[];
   if(autoSave)parts.push(isApp?(where?'✅ 저장했어요 · '+where:'저장 버튼을 눌러 주세요'):'✅ 다운로드 폴더에 저장했어요');
-  else parts.push('✅ 이름을 바꿨어요 · 아래 [저장]을 누르면 새 이름으로 저장돼요');
+  else parts.push('✅ 이름을 바꿨어요 · 아래 [모두 저장]을 누르면 새 이름으로 한 번에 저장돼요');
   if(up)parts.push('기별에 '+up+'장 올렸어요');
   if(defUp){parts.push('불량 메모 '+defUp+'건 등록');$('defTxt').value='';paint();}
   if(fail)parts.push('⚠ 기별에 못 올렸어요 ('+(/fetch|network|Failed/i.test(fail)?'인터넷 연결 확인':fail)+')');
@@ -379,6 +403,7 @@ async function handle(files,autoSave){
 /* ---------- 버튼 · 기억 ---------- */
 $('shoot').onclick=()=>$('cam').click();
 $('pick').onclick=()=>$('gal').click();
+$('saveAll').onclick=saveAll;
 $('cam').onchange=e=>{handle(e.target.files,true);e.target.value='';};
 $('gal').onchange=e=>{handle(e.target.files,false);e.target.value='';};
 $('selLine').onchange=()=>{manual=true;ss.set('stamp-line',$('selLine').value);fillNos('');};
