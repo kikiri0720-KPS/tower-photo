@@ -67,5 +67,21 @@ jobs:
           files: out/*.apk
           body: |
             휴대폰에서 아래 apk 파일을 눌러 받아 설치하세요. (현장사진표기 앱)
-            사진을 찍으면 왼쪽 아래에 전압·선로명·No.·각·촬영 항목·날짜가 자동으로 들어가요.
-            찍은 사진은 갤러리(DCIM › 현장사진 폴더)에 저장돼요.
+            사진에는 글자를 넣지 않고, 사진 이름을 '전압 선로명 No. 각·촬영 항목' 순서로 자동으로 바꿔 줘요.
+            이름을 바꾼 사진은 갤러리(DCIM › 현장사진 폴더)에 저장돼요.
+
+      - name: 늘 같은 주소로 받게 (photostamp-latest/photostamp.apk)
+        run: mkdir -p latest && cp out/*.apk latest/photostamp.apk
+
+      - name: 최신판 릴리스 갱신
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: photostamp-latest
+          name: 현장사진표기 앱 최신판
+          make_latest: false
+          overwrite_files: true
+          files: latest/photostamp.apk
+          body: |
+            휴대폰에서 아래 apk 파일을 눌러 받아 설치하세요. (현장사진표기 앱)
+            사진에는 글자를 넣지 않고, 사진 이름을 '전압 선로명 No. 각·촬영 항목' 순서로 자동으로 바꿔 줘요.
+            이름을 바꾼 사진은 갤러리(DCIM › 현장사진 폴더)에 저장돼요.
