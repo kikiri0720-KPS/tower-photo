@@ -444,6 +444,7 @@ body.split .ledger{left:auto;width:var(--pw);border-left:2px solid var(--accent)
       <button class="btn" id="sjBtn" type="button" title="선로명·작업내역·사진으로 작업사진대장(한글 양식) 만들기">📄 작업사진대장</button>
       <button class="btn" id="tWire" type="button" aria-pressed="true">전선</button>
       <button class="btn" id="tTag" type="button" aria-pressed="true">번호</button>
+      <button class="btn" id="tReal" type="button" aria-pressed="true" title="그림자·나무·구름 등 사실적인 화면 켜기·끄기">✨ 사실감</button>
       <button class="btn" id="gpsBtn" type="button">🥾 순시</button>
       <button class="btn" id="mapBtn" type="button">🗺 지도</button>
       <button class="btn" id="meBtn" type="button" title="내 위치로">📍 내 위치</button>
@@ -756,8 +757,88 @@ controls.touches={ONE:T.TOUCH.PAN,TWO:T.TOUCH.DOLLY_ROTATE};
 controls.mouseButtons={LEFT:T.MOUSE.PAN,MIDDLE:T.MOUSE.DOLLY,RIGHT:T.MOUSE.ROTATE};
 controls.screenSpacePanning=false; controls.panSpeed=1.2; controls.rotateSpeed=.8;
 controls.maxPolarAngle=Math.PI*.47; controls.minDistance=40; controls.maxDistance=90000;
-scene.add(new T.HemisphereLight(0xffffff,0x3d4a3a,.8));
-const sun=new T.DirectionalLight(0xffffff,.75); sun.position.set(1500,2500,1200); scene.add(sun);
+/* ---------- v21.135: 사실감 (햇빛 그림자 · 잎이 있는 나무 · 두께 있는 철탑 · 구름 · 가까운 땅 질감) ----------
+   · ✨ 사실감 버튼으로 끄고 켬. 휴대폰이 버거우면 그림자부터 스스로 줄임 */
+const RX={on:true,sh:true,slow:0,n:0,key:''}; try{RX.on=localStorage.getItem('tower3d-rx')!=='0';}catch(e){}
+RX.sh=RX.on;
+scene.add(new T.HemisphereLight(RX.on?0xe3efff:0xffffff,RX.on?0x59604c:0x3d4a3a,RX.on?.76:.8));
+const sun=new T.DirectionalLight(RX.on?0xfff0d6:0xffffff,RX.on?1.12:.75); sun.position.set(1500,2500,1200); scene.add(sun);
+const SUN_D=new T.Vector3(.62,.62,.48).normalize();
+if(RX.on){
+  renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate=false;
+  sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); scene.add(sun.target);
+}
+const RX_GLSL='float rxH(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}'
+  +'float rxN(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(rxH(i),rxH(i+vec3(1,0,0)),f.x),mix(rxH(i+vec3(0,1,0)),rxH(i+vec3(1,1,0)),f.x),f.y),mix(mix(rxH(i+vec3(0,0,1)),rxH(i+vec3(1,0,1)),f.x),mix(rxH(i+vec3(0,1,1)),rxH(i+vec3(1,1,1)),f.x),f.y),f.z);}';
+// 가까이서 볼 때만 재질에 잔무늬를 넣음 (leaf: 나뭇잎, 아니면 흙·풀)
+function rxGrain(m,leaf){
+  if(!RX.on)return m;
+  m.onBeforeCompile=sh=>{
+    sh.vertexShader='varying vec3 rxP;varying float rxD;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vec4 rxW=vec4(transformed,1.);\n#ifdef USE_INSTANCING\n rxW=instanceMatrix*rxW;\n#endif\n rxP=(modelMatrix*rxW).xyz;').replace('#include <project_vertex>','#include <project_vertex>\n rxD=-mvPosition.z;');
+    sh.fragmentShader='varying vec3 rxP;varying float rxD;\n'+RX_GLSL+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n{float rd=rxD;'
+      +(leaf?'float rf=1.-smoothstep(150.,900.,rd);float rn=rxN(rxP*2.6)*.6+rxN(rxP*1.)*.4;if(rd<420.&&rxN(rxP*1.9+7.)<.36)discard;diffuseColor.rgb*=1.+(smoothstep(.25,.75,rn)-.5)*1.15*rf;}'
+            :'float rf=1.-smoothstep(60.,700.,rd);vec3 q=vec3(rxP.x,0.,rxP.z);float rn=rxN(q*1.9)*.4+rxN(q*.55)*.35+rxN(q*.13)*.25;diffuseColor.rgb*=1.+(rn-.5)*'+(m.map?'.42':'.7')+'*rf;}'));
+  };
+  m.customProgramCacheKey=()=>'rx'+(leaf?1:m.map?2:0);
+  return m;
+}
+// 나무: 넓은잎(울퉁불퉁한 수관 + 줄기), 바늘잎(층진 원뿔). 높이 1·반지름 1로 만들어 크기만 바꿔 씀
+function rxTree(kind){
+  const P=[],N=[],C=[],put=(g,fn)=>{g=g.index?g.toNonIndexed():g;const p=g.attributes.position,v=new T.Vector3(),q=[];for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);q.push(fn(v.clone()));}
+    q.forEach(o=>{P.push(o.p.x,o.p.y,o.p.z);N.push(o.n.x,o.n.y,o.n.z);C.push(...o.c);});};
+  const wob=v=>.62+.66*noise(v.x*2.9+9,v.y*2.6+v.z*2.3+4);
+  if(kind==='broad')put(new T.IcosahedronGeometry(1,1),v=>{const n=v.clone().normalize(),k=wob(n),y=n.y*.44*k+.06,b=.6+.55*(n.y*.5+.5);return {p:new T.Vector3(n.x*k*.95,y,n.z*k*.95),n:new T.Vector3(n.x,n.y+.35,n.z).normalize(),c:[b,b,b*.92]};});
+  else [[-.3,1,.42],[-.02,.74,.36],[.22,.46,.28]].forEach(([y0,rr,hh],k)=>put(new T.ConeGeometry(1,1,8,1,true),v=>{const a=Math.atan2(v.z,v.x),j=v.y<0?(Math.round(a/(Math.PI/4))%2?1.05:.8):1,b=v.y<0?.55:1.05;
+    return {p:new T.Vector3(v.x*rr*j,y0+(v.y+.5)*hh,v.z*rr*j),n:new T.Vector3(v.x,.55,v.z).normalize(),c:[b,b,b]};}));
+  put(new T.CylinderGeometry(.05,.09,.3,5,1,true),v=>({p:new T.Vector3(v.x,v.y-.36,v.z),n:new T.Vector3(v.x,0,v.z).normalize(),c:[.95,.6,.5]}));
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('normal',new T.Float32BufferAttribute(N,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));return g;
+}
+function rxTrees(trees,elev){
+  const S=[[],[]];trees.forEach(p=>S[hash(p[0]*.017,p[1]*.023)<.62?0:1].push(p));
+  const M=new T.Matrix4(),q=new T.Quaternion(),up=new T.Vector3(0,1,0),ps=new T.Vector3(),sc=new T.Vector3(),c=new T.Color();
+  S.forEach((L,k)=>{if(!L.length)return;
+    const im=new T.InstancedMesh(rxTree(k?'pine':'broad'),rxGrain(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),true),L.length);
+    const a=new T.Color(k?'#22402a':'#33522a'),b=new T.Color(k?'#3a5f38':'#5d7a3c');
+    L.forEach(([x,z],i)=>{const h=8+hash(x,z)*9,rr=h*(k?.26:.46)*(.85+hash(z,x)*.5);ps.set(x,elev(x,z)+h/2-.4,z);sc.set(rr,h,rr*(.9+hash(x*.7,z)*.2));q.setFromAxisAngle(up,hash(z*.3,x)*6.28);M.compose(ps,q,sc);im.setMatrixAt(i,M);c.copy(a).lerp(b,hash(x*.3,z*.3));im.setColorAt(i,c);});
+    im.instanceColor.needsUpdate=true;im.userData.tree=1;world.add(im);});
+}
+// 철탑 부재에 두께를 줌 (모든 철탑). 부재가 너무 많은 전체 선로 보기에서는 선 그대로
+function rxSteel(pos,col){
+  const N=Math.floor(pos.length/6);if(!N||N>45000)return;
+  const im=new T.InstancedMesh(new T.CylinderGeometry(.5,.5,1,4,1,true),new T.MeshPhongMaterial({color:0xffffff,specular:0x555a5e,shininess:28,flatShading:true}),N);
+  const M=new T.Matrix4(),q=new T.Quaternion(),up=new T.Vector3(0,1,0),A=new T.Vector3(),B=new T.Vector3(),d=new T.Vector3(),sc=new T.Vector3(),c=new T.Color();
+  for(let i=0;i<N;i++){const o=i*6;A.set(pos[o],pos[o+1],pos[o+2]);B.set(pos[o+3],pos[o+4],pos[o+5]);d.subVectors(B,A);const len=d.length()||.01;d.divideScalar(len);q.setFromUnitVectors(up,d);
+    const w=Math.abs(d.y)>.93?.2:.11;sc.set(w,len,w);A.add(B).multiplyScalar(.5);M.compose(A,q,sc);im.setMatrixAt(i,M);
+    c.setRGB(col[o],col[o+1],col[o+2]);if(Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b)<.08&&Math.max(c.r,c.g,c.b)<.8)c.copy(GALV);im.setColorAt(i,c);}
+  im.instanceColor.needsUpdate=true;world.add(im);world.userData.stIM=im;
+}
+function rxHide(t){
+  const im=world&&world.userData.stIM;if(!im)return;const u=im.userData;
+  if(u.sv){u.sv.forEach(([k,m])=>im.setMatrixAt(k,m));u.sv=null;im.instanceMatrix.needsUpdate=true;}
+  if(!t||t.pole||t.segFrom==null)return;u.sv=[];const Z=new T.Matrix4().makeScale(0,0,0);
+  for(let k=Math.floor(t.segFrom/6);k<Math.floor(t.segTo/6)&&k<im.count;k++){const m=new T.Matrix4();im.getMatrixAt(k,m);u.sv.push([k,m]);im.setMatrixAt(k,Z);}im.instanceMatrix.needsUpdate=true;
+}
+// 그림자를 드리우는 것·받는 것 표시. 고해상도 사진 조각처럼 나중에 붙는 것도 새로 표시
+function rxFlag(){
+  world.traverse(o=>{if(!o.isMesh||o.userData.rx)return;o.userData.rx=1;const m=o.material;if(!m||m.isMeshBasicMaterial||m.transparent||o.renderOrder===-10)return;
+    const land=!o.isInstancedMesh&&o.geometry.type==='PlaneGeometry';o.receiveShadow=land||!o.isInstancedMesh||!!o.userData.tree;o.castShadow=!land;});
+}
+function rxTick(ms,moving){
+  if(!RX.on||!world)return;
+  const d=camera.position.distanceTo(controls.target);
+  if(world.userData.stLine)world.userData.stLine.visible=d>110||!world.userData.stMesh;
+  const last=world.children[world.children.length-1],id=world.uuid+world.children.length+(last?last.uuid:'');
+  const fresh=id!==RX.id;if(fresh){RX.id=id;rxFlag();}
+  // 움직이는 동안 계속 버거우면(초당 13장 아래) 화질을 한 단계씩 낮춤
+  if(moving){RX.n++;if(ms>75)RX.slow++;if(RX.n>=60){if(RX.slow>45){if(RX.sh){RX.sh=false;sun.castShadow=false;kick();}else if(renderer.getPixelRatio()>1){renderer.setPixelRatio(1);resize();}}RX.n=RX.slow=0;}}
+  if(!RX.sh)return;
+  const R=Math.min(1600,Math.max(130,d*.85)),t=controls.target;
+  if(!fresh&&Math.hypot(t.x-RX.x,t.z-RX.z)<RX.R*.2&&Math.abs(t.y-RX.y)<RX.R*.3&&R<RX.R*1.25&&R>RX.R*.6)return;
+  RX.x=t.x;RX.y=t.y;RX.z=t.z;RX.R=R;
+  const c=sun.shadow.camera;c.left=c.bottom=-R*1.15;c.right=c.top=R*1.15;c.near=10;c.far=9000;c.updateProjectionMatrix();
+  sun.target.position.copy(t);sun.position.copy(t).addScaledVector(SUN_D,4500);sun.updateMatrixWorld();sun.target.updateMatrixWorld();
+  sun.shadow.normalBias=R*.0016;sun.shadow.bias=-.0004;sun.shadow.radius=1.6;renderer.shadowMap.needsUpdate=true;
+}
 
 let world=null, G=null;
 const cLow=new T.Color('#8aa372'),cMid=new T.Color('#55744a'),cHigh=new T.Color('#8d8a72'),tmp=new T.Color();
@@ -1159,7 +1240,7 @@ function demAt(R,lat,lng){
 const PATCH={};   // 철탑 id+범위 → Promise<{tex,z,px0,py0,w,h}>
 function dropNear(){
   if(!world)return;
-  fitDrop();
+  fitDrop(); rxHide(null);
   lookUpOff(false);
   {const o=world.userData.ladderD;if(o){world.remove(o);o.traverse(x=>{if(x.geometry)x.geometry.dispose();});world.userData.ladderD=null;}}
   ['patch','steelD'].forEach(k=>{const o=world.userData[k];if(o){world.remove(o);if(o.geometry)o.geometry.dispose();if(o.material&&k==='steelD')o.material.dispose();if(o.material&&k==='patch')o.material.dispose();world.userData[k]=null;}});
@@ -1167,7 +1248,7 @@ function dropNear(){
 function nearDetail(t){
   dropNear();
   if(!t||!world)return;
-  steelDetail(t);
+  steelDetail(t); rxHide(t);
   try{fitDetail(t);}catch(e){console.warn('fitDetail',e);}
 }
 function satPatch(t){
@@ -1227,7 +1308,7 @@ function camPatchTick(){
       const ll=toLL(x,z);uv.setXY(k,(mX(ll[1],S.z)-S.px0)/S.w,1-(mY(ll[0],S.z)-S.py0)/S.h);}
     P.needsUpdate=true;uv.needsUpdate=true;g.computeVertexNormals();
     camPatchDrop();
-    const m=new T.Mesh(g,new T.MeshLambertMaterial({map:tex,polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-2}));
+    const m=new T.Mesh(g,rxGrain(new T.MeshLambertMaterial({map:tex,polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-2})));
     world.add(m); world.userData.camPatch=m; CP.cx=cx; CP.cz=cz; CP.r=r; CP.S=S;
     return tex;
   };
@@ -1486,10 +1567,10 @@ function buildAll(){
   G.terr={W,D,nx,nz,pos:tp};
   const SAT=RR&&RR.sat&&RR.sat!=='fail'?RR.sat:null;
   if(SAT){const uv=tg.attributes.uv;for(let k=0;k<tp.count;k++){const g=toLL(tp.getX(k),tp.getZ(k));uv.setXY(k,(mX(g[1],SAT.z)-SAT.px0)/SAT.w,1-(mY(g[0],SAT.z)-SAT.py0)/SAT.h);}uv.needsUpdate=true;}
-  world.add(new T.Mesh(tg,SAT?new T.MeshLambertMaterial({map:SAT.tex,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}):new T.MeshLambertMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2})));
+  world.add(new T.Mesh(tg,SAT?rxGrain(new T.MeshLambertMaterial({map:SAT.tex,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2})):rxGrain(new T.MeshLambertMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}))));
   {let mn=1e9;for(let k=0;k<tp.count;k+=7)mn=Math.min(mn,tp.getY(k));   // v20.9: 지형 밖으로 나가도 빈 하늘이 안 보이게 넓은 바닥
    const fg=new T.PlaneGeometry(Math.max(W,D)*8,Math.max(W,D)*8);fg.rotateX(-Math.PI/2);
-   const fm=new T.Mesh(fg,new T.MeshLambertMaterial({color:new T.Color(cssVar('--sky')).lerp(new T.Color('#6f8796'),.35),depthWrite:false}));fm.position.y=mn-200;fm.renderOrder=-10;world.add(fm);}   // 배경처럼 맨 먼저 그려서 지형을 절대 가리지 않음
+   const fm=new T.Mesh(fg,new (RX.on?T.MeshBasicMaterial:T.MeshLambertMaterial)({color:new T.Color(cssVar('--sky')).lerp(new T.Color('#6f8796'),.35),depthWrite:false}));fm.position.y=mn-200;fm.renderOrder=-10;world.add(fm);}   // 배경처럼 맨 먼저 그려서 지형을 절대 가리지 않음
   // 철탑·전선
   const pos=[],col=[],ph=[],gwA=[],ring=[],ringC=[]; EXTRA={discs:[],feet:[],horns:[],rings:[],arrs:[],dmps:[]}; G.pos=pos; G.col=col;
   const poleGrp=new T.Group(), matCache={};
@@ -1598,10 +1679,10 @@ function buildAll(){
     all.push(...tw.filter(t=>!t.own));
   });
   world.add(poleGrp);
-  {const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));world.add(new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true})));}
+  {const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));world.add(new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true})));if(RX.on)rxSteel(pos,col);}
   {const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(ring,3));g.setAttribute('color',new T.Float32BufferAttribute(ringC,3));world.add(new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true})));}
   {const mk=(arr,color)=>{const gg=new T.BufferGeometry();gg.setAttribute('position',new T.Float32BufferAttribute(arr,3));return new T.LineSegments(gg,new T.LineBasicMaterial({color}));};
-   const wires=new T.Group();wires.add(mk(ph,wireC));if(gwA.length)wires.add(mk(gwA,steel));wires.visible=showWires;world.add(wires);world.userData.wires=wires;}
+   const wires=new T.Group();wires.add(mk(ph,RX.on?new T.Color(0x5b656b):wireC));if(gwA.length)wires.add(mk(gwA,steel));wires.visible=showWires;world.add(wires);world.userData.wires=wires;}
   patchBack(keepP);
   scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){if(FAULT)say('고장점 그리기 오류 (화면 캡처해 주세요): '+(e&&e.message||e),true);}  /* v21.98 */
   towers=all; pathInfo=null; strobes=[];
@@ -1704,10 +1785,10 @@ function build(){
   G.terr={W,D,nx,nz,pos:tp};
   const SAT=RR&&RR.sat&&RR.sat!=='fail'?RR.sat:null;
   if(SAT){const uv=tg.attributes.uv;for(let k=0;k<tp.count;k++){const g=toLL(tp.getX(k),tp.getZ(k));uv.setXY(k,(mX(g[1],SAT.z)-SAT.px0)/SAT.w,1-(mY(g[0],SAT.z)-SAT.py0)/SAT.h);}uv.needsUpdate=true;}
-  world.add(new T.Mesh(tg,SAT?new T.MeshLambertMaterial({map:SAT.tex,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}):new T.MeshLambertMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2})));
+  world.add(new T.Mesh(tg,SAT?rxGrain(new T.MeshLambertMaterial({map:SAT.tex,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2})):rxGrain(new T.MeshLambertMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}))));
   {let mn=1e9;for(let k=0;k<tp.count;k+=7)mn=Math.min(mn,tp.getY(k));   // v20.9: 지형 밖으로 나가도 빈 하늘이 안 보이게 넓은 바닥
    const fg=new T.PlaneGeometry(Math.max(W,D)*8,Math.max(W,D)*8);fg.rotateX(-Math.PI/2);
-   const fm=new T.Mesh(fg,new T.MeshLambertMaterial({color:new T.Color(cssVar('--sky')).lerp(new T.Color('#6f8796'),.35),depthWrite:false}));fm.position.y=mn-200;fm.renderOrder=-10;world.add(fm);}   // 배경처럼 맨 먼저 그려서 지형을 절대 가리지 않음
+   const fm=new T.Mesh(fg,new (RX.on?T.MeshBasicMaterial:T.MeshLambertMaterial)({color:new T.Color(cssVar('--sky')).lerp(new T.Color('#6f8796'),.35),depthWrite:false}));fm.position.y=mn-200;fm.renderOrder=-10;world.add(fm);}   // 배경처럼 맨 먼저 그려서 지형을 절대 가리지 않음
 
   // 철탑
   towers=l.towers.map((d,i)=>{
@@ -1727,7 +1808,8 @@ function build(){
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
   g.setAttribute('color',new T.Float32BufferAttribute(col,3));
-  world.add(new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true})));
+  {const L0=new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true}));world.add(L0);world.userData.stLine=L0;
+   if(RX.on){const n0=world.children.length;rxSteel(pos,col);world.userData.stMesh=world.children.length>n0;const c=g.attributes.color,k=new T.Color();for(let i=0;i<c.count;i++){k.setRGB(c.getX(i),c.getY(i),c.getZ(i));if(Math.max(k.r,k.g,k.b)-Math.min(k.r,k.g,k.b)<.08&&Math.max(k.r,k.g,k.b)<.8)c.setXYZ(i,GALV.r*.56,GALV.g*.58,GALV.b*.58);}}}
   // 순시 길(GPS)을 3D 지형 위에 표시: 진입로(초록)·경간 순시 길(주황/파랑)
   //  실제 배치(GPS 철탑 2기 이상)면 지도 좌표 그대로, 아니면 위치가 기록된 철탑을 기준으로 붙여서 그림(방향은 북쪽 기준이라 대략)
   {
@@ -1858,7 +1940,7 @@ function build(){
   if(n>1){
     const mk=(arr,color)=>{const gg=new T.BufferGeometry();gg.setAttribute('position',new T.Float32BufferAttribute(arr,3));return new T.LineSegments(gg,new T.LineBasicMaterial({color}));};
     if(ugSeg.length){const ug=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(ugSeg,3)),new T.LineDashedMaterial({color:0xd97706,dashSize:8,gapSize:6}));ug.computeLineDistances();world.add(ug);}
-    const wires=new T.Group(); wires.add(mk(ph,wireC)); if(gw.length)wires.add(mk(gw,steel)); if(op.length)wires.add(mk(op,OPGW_C)); wires.visible=showWires; world.add(wires); world.userData.wires=wires;
+    const wires=new T.Group(); wires.add(mk(ph,RX.on?new T.Color(0x5b656b):wireC)); if(gw.length)wires.add(mk(gw,steel)); if(op.length)wires.add(mk(op,OPGW_C)); wires.visible=showWires; world.add(wires); world.userData.wires=wires;
     // 항공장애표시구: 가공지선에 주황·백색 번갈아 설치
     const ballGrp=new T.Group(); ballGrp.visible=pickKey==='ball'; world.add(ballGrp); world.userData.balls=ballGrp;
     const ballG=new T.SphereGeometry(1.4,12,10), mO=new T.MeshLambertMaterial({color:0xe2581b}), mW=new T.MeshLambertMaterial({color:0xf2f2ee});
@@ -1888,7 +1970,7 @@ function build(){
     // 애자련: 줄마다 원판 8개
     const DN=l.kv>=700?14:l.kv>=300?11:8, discs=EXTRA.discs;
     if(discs.length){
-      const im=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,10),new T.MeshLambertMaterial({color:0x8fa3b0}),discs.length*DN);
+      const im=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,10),new T.MeshLambertMaterial({color:RX.on?0x7a3620:0x8fa3b0}),discs.length*DN);
       let n=0;
       const rng=[];
       discs.forEach(([a,b,H,tid])=>{
@@ -1942,7 +2024,8 @@ function build(){
       if(towers.some(t=>Math.hypot(t.x-jx,t.z-jz)<t.H*.7)) continue;
       trees.push([jx,jz]); if(trees.length>=7000) break;
     }
-    if(trees.length){
+    if(trees.length&&RX.on)rxTrees(trees,elev);
+    else if(trees.length){
       const tm=new T.InstancedMesh(new T.ConeGeometry(1,1,7),new T.MeshLambertMaterial({color:0xffffff}),trees.length);
       const ca=new T.Color('#2f5a2b'), cb=new T.Color('#4d7a3a'), cc=new T.Color();
       q.identity();
@@ -3406,6 +3489,7 @@ document.getElementById('backup').addEventListener('click',()=>{
 });
 function toggle(id,fn){const b=document.getElementById(id);b.addEventListener('click',()=>b.setAttribute('aria-pressed',fn()));}
 toggle('tWire',()=>{showWires=!showWires;if(world.userData.wires)world.userData.wires.visible=showWires;return showWires;});
+{const b=document.getElementById('tReal');b.setAttribute('aria-pressed',RX.on);b.addEventListener('click',()=>{lsSet('tower3d-rx',RX.on?'0':'1');writeCache();say(RX.on?'가벼운 화면으로 바꿔요…':'사실적인 화면으로 바꿔요…');setTimeout(()=>location.reload(),900);});}
 toggle('tTag',()=>{showTags=!showTags;labelsEl.hidden=!showTags;return showTags;});
 
 const pv=new T.Vector3(); let down=null;
@@ -3744,6 +3828,16 @@ function paintSky(){const dark=(document.documentElement.dataset.theme==='dark')
   const top=new T.Color(dark?'#0b1622':'#5d93c9'), hor=new T.Color(cssVar('--sky')), g=skyDome.geometry, p=g.attributes.position, c=g.attributes.color, t=new T.Color();
   for(let i=0;i<p.count;i++){const y=Math.max(0,p.getY(i)/140000);t.copy(hor).lerp(top,Math.pow(y,.6));c.setXYZ(i,t.r,t.g,t.b);}c.needsUpdate=true;}
 paintSky();
+// 구름: 하늘 위쪽에 옅게 (사실감 켰을 때)
+if(RX.on)try{
+  const W=768,H=256,cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d'),im=x.createImageData(W,H),
+    f=(u,v)=>fbm(u*9+3,v*7+11);
+  for(let j=0;j<H;j++){const v=j/H,el=1-v,fade=Math.min(1,Math.max(0,(el-.04)/.16))*Math.min(1,(1-el)/.12+.25);
+    for(let i=0;i<W;i++){const u=i/W,s1=1/(.25+el),k=u<.12?u/.12:1,n=f(u*s1*1.2,v*s1)*k+(k<1?f((u+1)*s1*1.2,v*s1)*(1-k):0),a=Math.min(1,Math.max(0,(n-.47)*4.2)),o=(j*W+i)*4,b=255-Math.max(0,a-.55)*70;
+      im.data[o]=b-3;im.data[o+1]=b;im.data[o+2]=Math.min(255,b+4);im.data[o+3]=255*a*fade*.8;}}
+  x.putImageData(im,0,0);const tx=new T.CanvasTexture(cv);tx.wrapS=T.RepeatWrapping;
+  const cl=new T.Mesh(new T.SphereGeometry(138000,32,12,0,Math.PI*2,0,Math.PI/2),new T.MeshBasicMaterial({map:tx,transparent:true,side:T.BackSide,fog:false,depthWrite:false}));cl.renderOrder=-9;scene.add(cl);
+}catch(e){}
 resize();
 /* ---------- 철탑 기별대장 (기별사진) ---------- */
 const gid=id=>document.getElementById(id);
@@ -6262,7 +6356,7 @@ function loop(now){
     pBar.style.width=(play.d/pathInfo.total*100)+'%';
   }
   if(strobes.length){const hi=reduceMotion||(now%1000)<140, mid=reduceMotion||(now%1500)<750;const low=reduceMotion||(now%2000)<1000;strobes.forEach(s=>{const on=s.kind==='high'?hi:s.kind==='mid'?mid:low;s.m.visible=on;s.glow.visible=on;});}
-  controls.update(); if(camMoved()){busyT=now;camT=now;} renderer.render(scene,camera);
+  controls.update(); {const mv=camMoved();if(mv){busyT=now;camT=now;} rxTick(now-RX.t0,mv);RX.t0=now;} renderer.render(scene,camera);
   const idle=now-busyT>900;
   if(showTags&&(!idle||now-lastTags>500)){lastTags=now;
     const w=host.clientWidth,h=host.clientHeight;
