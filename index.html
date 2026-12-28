@@ -4934,6 +4934,8 @@ const EQN={crane:'크레인',cargo:'카고크레인',pump:'펌프카',lift:'고�
    직원이 알림 띠의 [종류 지정]으로 장비를 정하면 진하게 바뀜 */
 const EQ_AUTO='정차 10분 자동 감지';
 const eqAuto=r=>r.work===EQ_AUTO;
+/* v21.133: 기사가 [작업 예정]을 알리지 않은 '정차 감지'는 알람(소리·진동·알림 띠)을 띄우지 않음 → 🏗 목록·3D·지도에서만 보임. 붐 접근 위험은 그대로 알림 */
+const eqNoPlan=r=>r.status!=='danger'&&/^정차 (10분 자동 )?감지/.test(r.work||'');
 const eqSure=r=>!eqAuto(r)&&r.eq&&r.eq!=='unknown';
 (function(){const s=document.createElement('style');s.textContent=`
 #eqBan{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:94;max-width:520px;margin:0 auto;background:#ffcc00;color:#16181b;border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.45);font-size:14px;line-height:1.45;max-height:70vh;overflow:auto}
@@ -5035,8 +5037,8 @@ function eqAlarm(r){
 }
 function eqLine(r){return (lines||[]).find(l=>l.id===r.line_id)||null;}
 function eqUI(){
-  EQ.rows.forEach(r=>{const k=eqKey(r);if(!EQ.heard[k]){EQ.heard[k]=1;if(EQ.loaded&&(!r.ack_name||eqDng(r)))eqAlarm(r);}});EQ.loaded=true;
-  const show=EQ.rows.filter(r=>(eqDng(r)||!r.ack_name)&&!EQ.hide[eqKey(r)]);
+  EQ.rows.forEach(r=>{if(eqNoPlan(r))return;const k=eqKey(r);if(!EQ.heard[k]){EQ.heard[k]=1;if(EQ.loaded&&(!r.ack_name||eqDng(r)))eqAlarm(r);}});EQ.loaded=true;
+  const show=EQ.rows.filter(r=>!eqNoPlan(r)&&(eqDng(r)||!r.ack_name)&&!EQ.hide[eqKey(r)]);
   const list=EQ.open?EQ.rows:show;
   let ban=gid('eqBan');
   if(!list.length){if(ban)ban.remove();}

@@ -41,11 +41,14 @@ grant execute on function public.tower3d_push_drop(text) to anon, authenticated;
 alter table public.tower3d_equip add column if not exists push_key text not null default '';
 
 -- 새 신고(작업 예정)·위험이 되면 Edge Function 호출
+-- v21.133: 기사가 [작업 예정]을 안 누른 '정차 감지'는 알림을 보내지 않음. 정차 감지였다가 [작업 예정]을 누르면 그때 보냄
 create or replace function public.oemul_push_fire()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare noplan text := '^정차 (10분 자동 )?감지';
 begin
-  if new.status in ('planned','danger')
-     and (tg_op = 'INSERT' or old.status is distinct from new.status or old.created_at is distinct from new.created_at) then
+  if (new.status = 'danger' or (new.status = 'planned' and new.work !~ noplan))
+     and (tg_op = 'INSERT' or old.status is distinct from new.status or old.created_at is distinct from new.created_at
+          or old.work ~ noplan) then
     perform net.http_post(
       url     := 'https://cyctshvdqhgdglkdehba.supabase.co/functions/v1/oemul-push',
       body    := jsonb_build_object('id', new.id),

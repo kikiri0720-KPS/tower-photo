@@ -460,7 +460,7 @@ function showAlert(sec){
   const sp=ST.span;
   sheet(`<h3>⚠ 근처에 ${sp.kv}kV 송전선로가 있어요</h3>
   <p>이곳에 ${mmss(sec)}째 서 있어요. 전선까지 수평으로 약 ${Math.round(ST.res.h)}m예요. 붐이나 와이어가 전선 가까이 가면 닿지 않아도 감전될 수 있어요.</p>
-  <p>이 위치와 장비(${S.eq?escH(EQN[S.eq]):'미확인'})는 관할 전력지사 근무자에게 자동으로 알려졌어요.</p>
+  <p>이 위치와 장비(${S.eq?escH(EQN[S.eq]):'미확인'})는 관할 전력지사 화면에 표시돼요. <b>아직 근무자에게 알림이 간 것은 아니에요.</b></p>
   <p><b>여기서 작업하실 예정이면 [작업 예정]을 눌러 주세요.</b> 관할 전력지사 근무자에게 알려 안전하게 작업하도록 도와드리고, 그 뒤로는 이 알림을 다시 띄우지 않아요.</p>
   <div class="btns"><button class="go" id="a1">작업 예정</button><button id="a2">작업 없음</button><button id="a3">5분 뒤 다시</button></div>`);
   try{navigator.vibrate&&navigator.vibrate([300,100,300]);}catch(e){}
