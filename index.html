@@ -444,8 +444,6 @@ body.split .ledger{left:auto;width:var(--pw);border-left:2px solid var(--accent)
       <button class="btn" id="sjBtn" type="button" title="선로명·작업내역·사진으로 작업사진대장(한글 양식) 만들기">📄 작업사진대장</button>
       <button class="btn" id="tWire" type="button" aria-pressed="true">전선</button>
       <button class="btn" id="tTag" type="button" aria-pressed="true">번호</button>
-      <button class="btn" id="tReal" type="button" aria-pressed="true" title="그림자·나무·구름 등 사실적인 화면 켜기·끄기">✨ 사실감</button>
-      <button class="btn" id="ltBtn" type="button" aria-pressed="false" title="아침·노을·흐림·역광·야간 투광등 조명 바꾸기">💡 조명</button>
       <button class="btn" id="gpsBtn" type="button">🥾 순시</button>
       <button class="btn" id="mapBtn" type="button">🗺 지도</button>
       <button class="btn" id="meBtn" type="button" title="내 위치로">📍 내 위치</button>
@@ -759,8 +757,8 @@ controls.mouseButtons={LEFT:T.MOUSE.PAN,MIDDLE:T.MOUSE.DOLLY,RIGHT:T.MOUSE.ROTAT
 controls.screenSpacePanning=false; controls.panSpeed=1.2; controls.rotateSpeed=.8;
 controls.maxPolarAngle=Math.PI*.47; controls.minDistance=40; controls.maxDistance=90000;
 /* ---------- v21.135: 사실감 (햇빛 그림자 · 잎이 있는 나무 · 두께 있는 철탑 · 구름 · 가까운 땅 질감) ----------
-   · ✨ 사실감 버튼으로 끄고 켬. 휴대폰이 버거우면 그림자부터 스스로 줄임 */
-const RX={on:true,sh:true,slow:0,n:0,key:''}; try{RX.on=localStorage.getItem('tower3d-rx')!=='0';}catch(e){}
+   · 항상 켜짐. 휴대폰이 버거우면 그림자부터 스스로 줄임 */
+const RX={on:true,sh:true,slow:0,n:0,key:''}; 
 RX.sh=RX.on;
 scene.add(new T.HemisphereLight(RX.on?0xe3efff:0xffffff,RX.on?0x59604c:0x3d4a3a,RX.on?.76:.8));
 const sun=new T.DirectionalLight(RX.on?0xfff0d6:0xffffff,RX.on?1.12:.75); sun.position.set(1500,2500,1200); scene.add(sun);
@@ -1415,16 +1413,11 @@ function fitDetail(t){
   world.add(grp); world.userData.fitD=grp; try{kick();}catch(e){}
 }
 /* ---------- v21.137: 실사 재질·조명 (아연도금 강재 · 자기애자 유약 · 꼬인 전선 · 볼트 · 풀 · 햇빛 비치는 나뭇잎 · 조명 6가지) ----------
-   · 강재·애자·전선·볼트는 기본. 💡 조명과 ✨ 사실감(그림자·나무·풀·구름)은 서로 상관없는 별도 단추
-   · 가까이 고른 철탑 한 기에만 자세한 모형을 붙이고, 휴대폰이 버거우면 볼트·잔무늬부터 스스로 줄임. 조명은 앱을 다시 켜면 맑은 낮
+   · 강재·애자·전선·볼트는 기본. v21.138: 조명·사실감 단추를 없애고 항상 맑은 낮·사실감으로
+   · 가까이 고른 철탑 한 기에만 자세한 모형을 붙이고, 휴대폰이 버거우면 볼트·잔무늬부터 스스로 줄임
    · 재질은 보기 좋게 그린 것이며 실제 녹·손상 상태를 나타내지 않음 */
 const LTS={
-  day:  {n:'맑은 낮',i:'☀️',az:0,el:0,c:0xfff0d6,s:1.12,hs:0xe3efff,hg:0x59604c,h:.76,top:'#5d93c9',hor:null,cl:1,e:1.1},
-  dawn: {n:'아침',i:'🌅',az:-70,el:14,c:0xffc890,s:1.25,hs:0xcfdcff,hg:0x6a5a4c,h:.52,top:'#6f9fd2',hor:'#ffdcb4',cl:.85,e:1.0},
-  dusk: {n:'노을',i:'🌇',az:95,el:9,c:0xff8a48,s:1.45,hs:0xa8a8e8,hg:0x6a4636,h:.44,top:'#42508e',hor:'#ff9e62',cl:.75,e:.95},
-  cloud:{n:'흐림',i:'☁️',az:0,el:60,c:0xf0f4f8,s:.34,hs:0xf2f6fa,hg:0x7c8078,h:1.0,top:'#a9b4be',hor:'#d3dadf',cl:1.25,e:1.2},
-  back: {n:'역광',i:'🔆',cam:1,el:20,c:0xfff2d8,s:1.5,hs:0xc4d4ec,hg:0x4c5244,h:.42,top:'#6f9ecb',hor:'#fbf1dc',cl:.9,e:.8},
-  night:{n:'야간 투광등',i:'🌙',az:30,el:50,c:0x9fb8e8,s:.16,hs:0x50689c,hg:0x0c0f16,h:.17,top:'#050912',hor:'#121c2e',cl:.10,e:.12,fl:1}
+  day:  {n:'맑은 낮',i:'☀️',az:0,el:0,c:0xfff0d6,s:1.12,hs:0xe3efff,hg:0x59604c,h:.76,top:'#5d93c9',hor:null,cl:1,e:1.1}
 };
 const GXL={k:'day',az:0,b:0,env:{},fl:[],open:false};
 const LTU={uSd:{value:new T.Vector3(.62,.62,.48).normalize()},uSc:{value:new T.Color(1,.94,.84)}};
@@ -1527,13 +1520,6 @@ function grassDetail(t){
 }
 function stuDrop(){['boltD','wireD','grassD'].forEach(k=>{const o=world&&world.userData[k];if(o){world.remove(o);o.geometry.dispose();o.material.dispose();world.userData[k]=null;}});}
 function stuNear(){if(!world)return;const t=selT;if(!t)return;const d=Math.hypot(camera.position.x-t.x,camera.position.y-t.y-t.H*.5,camera.position.z-t.z)-t.H*.5;['boltD','grassD'].forEach(k=>{const o=world.userData[k];if(o)o.visible=d<o.userData.near;});if(world.userData.wireD)world.userData.wireD.visible=showWires&&d<320;}
-// 조명 고르는 판
-const ltBox=(()=>{const st=document.createElement('style');st.textContent='#ltBox{position:absolute;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:30;padding:10px;border-radius:14px;background:#141c22f2;color:#fff;font:14px "IBM Plex Sans KR",sans-serif;max-width:460px;margin:0 auto}#ltBox[hidden]{display:none}#ltBox .g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#ltBox button{min-height:44px;border-radius:10px;border:1px solid #ffffff2e;background:#26323c;color:#fff;font:600 13.5px "IBM Plex Sans KR",sans-serif}#ltBox button.on{background:#dd6a17;border-color:#fff}#ltBox label{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px;margin-top:8px}#ltBox input{width:100%;height:32px;accent-color:#f08a3a}#ltBox .h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}#ltBox .h button{min-height:36px;padding:0 14px}';document.head.appendChild(st);
-  const b=document.getElementById('ltBtn');const x=document.createElement('div');x.id='ltBox';x.hidden=true;host.append(x);
-  const draw=()=>{x.innerHTML='<div class="h"><b>💡 조명 고르기</b><button type="button" data-x>닫기</button></div><div class="g">'+Object.entries(LTS).map(([k,v])=>`<button type="button" data-l="${k}" class="${k===GXL.k?'on':''}" aria-pressed="${k===GXL.k}">${v.i} ${v.n}</button>`).join('')+`</div><label>빛 방향<input type="range" min="-180" max="180" value="${GXL.az}" data-a aria-label="빛 방향"></label><label>밝기<input type="range" min="-100" max="100" value="${Math.round(GXL.b*100)}" data-b aria-label="밝기"></label>`;
-    x.querySelector('[data-x]').onclick=()=>{x.hidden=true;b.setAttribute('aria-pressed',GXL.k!=='day'||!!GXL.az||!!GXL.b);};x.querySelectorAll('[data-l]').forEach(e=>e.onclick=()=>{GXL.k=e.dataset.l;GXL.az=0;GXL.b=0;draw();ltApply();});
-    x.querySelector('[data-a]').oninput=e=>{GXL.az=+e.target.value;ltApply();};x.querySelector('[data-b]').oninput=e=>{GXL.b=e.target.value/100;ltApply();};};
-  b.onclick=()=>{if(!x.hidden){x.querySelector('[data-x]').click();return;}draw();x.hidden=false;};['pointerdown','touchstart','wheel'].forEach(k=>x.addEventListener(k,e=>e.stopPropagation(),{passive:true}));return x;})();
 function stuTick(ms,moving){
   if(!world)return;if(world!==GXL.w){GXL.w=world;ltApply();}ltTick();stuNear();
   if(moving&&selT&&!GXL.lite){GXL.n=(GXL.n||0)+1;if(ms>85)GXL.s=(GXL.s||0)+1;if(GXL.n>=60){if(GXL.s>45){GXL.lite=true;const b=world.userData.boltD;if(b){world.remove(b);b.geometry.dispose();b.material.dispose();world.userData.boltD=null;}
@@ -3619,7 +3605,6 @@ document.getElementById('backup').addEventListener('click',()=>{
 });
 function toggle(id,fn){const b=document.getElementById(id);b.addEventListener('click',()=>b.setAttribute('aria-pressed',fn()));}
 toggle('tWire',()=>{showWires=!showWires;if(world.userData.wires)world.userData.wires.visible=showWires;return showWires;});
-{const b=document.getElementById('tReal');b.setAttribute('aria-pressed',RX.on);b.addEventListener('click',()=>{lsSet('tower3d-rx',RX.on?'0':'1');writeCache();say(RX.on?'가벼운 화면으로 바꿔요…':'사실적인 화면으로 바꿔요…');setTimeout(()=>location.reload(),900);});}
 toggle('tTag',()=>{showTags=!showTags;labelsEl.hidden=!showTags;return showTags;});
 
 const pv=new T.Vector3(); let down=null;
