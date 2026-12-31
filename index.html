@@ -815,24 +815,46 @@ function rxSteel(pos,col){
   const M=new T.Matrix4(),q=new T.Quaternion(),up=new T.Vector3(0,1,0),A=new T.Vector3(),B=new T.Vector3(),d=new T.Vector3(),sc=new T.Vector3(),c=new T.Color();
   for(let i=0;i<N;i++){const o=i*6;A.set(pos[o],pos[o+1],pos[o+2]);B.set(pos[o+3],pos[o+4],pos[o+5]);d.subVectors(B,A);const len=d.length()||.01;d.divideScalar(len);q.setFromUnitVectors(up,d);
     const w=Math.abs(d.y)>.93?.2:.11;sc.set(w,len,w);A.add(B).multiplyScalar(.5);M.compose(A,q,sc);im.setMatrixAt(i,M);
-    c.setRGB(col[o],col[o+1],col[o+2]);if(greyC(c.r,c.g,c.b))c.set(0xdfe5e8);im.setColorAt(i,c);}
-  im.instanceColor.needsUpdate=true;visAdd(im,.62);world.add(im);world.userData.stIM=im;
+    c.setRGB(col[o],col[o+1],col[o+2]);if(greyC(c.r,c.g,c.b))c.set(0xbcc5c9);im.setColorAt(i,c);}
+  im.instanceColor.needsUpdate=true;visAdd(im,.74);world.add(im);world.userData.stIM=im;
 }
-// v21.139: 회색이라 산에 묻혀 보이던 것 — 내려다볼 땐 밝은 은백색, 하늘을 배경으로 볼 땐 짙은 색으로 저절로 바뀜
+// v21.140: 멀리서 여러 가닥이 겹쳐 흰 띠가 되던 것 — 화면에서 간격이 좁아지면 가닥 수를 줄여 그림 (가까이 가면 모두 나타남)
+//  aSp = 이미 그린 줄과 떨어진 거리(m). 그 간격이 화면에서 몇 점(px)인지로 서서히 나타나고 사라짐
+const LOD={uF:{value:1000}};
+function lodMat(o){
+  const m=new T.LineBasicMaterial(Object.assign({transparent:true,depthWrite:false},o));
+  m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,LOD);
+    sh.vertexShader='attribute float aSp;uniform float uF;varying float vA;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n{float dd=max(1.,-mvPosition.z);vA=smoothstep(3.5,8.,aSp*uF/dd)*mix(1.,aSp>1e5?.9:.55,smoothstep(900.,7000.,dd));if(vA<.02)gl_Position=vec4(2.,2.,2.,1.);}');
+    sh.fragmentShader='varying float vA;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.a*=vA;');};
+  m.customProgramCacheKey=()=>'lod'+(o.vertexColors?1:0);return m;
+}
+const spFill=(a,v)=>{const q=a.sp||(a.sp=[]);while(q.length<a.length/3)q.push(v);};
+const lodGeo=(arr)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(arr,3));spFill(arr,1e6);g.setAttribute('aSp',new T.Float32BufferAttribute(arr.sp,1));return g;};
+const wireMk=(arr,dark)=>visAdd(new T.LineSegments(lodGeo(arr),lodMat({color:0xffffff})),dark,[.74,.79,.80]);
+// 한 경간의 전선들: 가장 멀리 떨어진 것부터 차례로 골라, 고른 줄까지의 거리를 매김 (P = [시작점,끝점] 목록)
+function spanSp(P){
+  const D=(a,b)=>(Math.hypot(a[0][0]-b[0][0],a[0][1]-b[0][1],a[0][2]-b[0][2])+Math.hypot(a[1][0]-b[1][0],a[1][1]-b[1][1],a[1][2]-b[1][2]))/2;
+  const o=P.map(()=>1e6);if(P.length<2)return o;
+  let c=0;P.forEach((p,i)=>{if(p[0][1]>P[c][0][1])c=i;});const m=P.map(p=>D(p,P[c])),done=new Set([c]);
+  while(done.size<P.length){let b=-1;m.forEach((v,i)=>{if(!done.has(i)&&(b<0||v>m[b]))b=i;});o[b]=m[b];done.add(b);P.forEach((p,i)=>{if(!done.has(i))m[i]=Math.min(m[i],D(p,P[b]));});}
+  return o;
+}
+// v21.139: 회색이라 산에 묻혀 보이던 것 — 내려다볼 땐 밝은 은회색, 하늘을 배경으로 볼 땐 짙은 색으로 저절로 바뀜
 const VIS=[];
-function visAdd(o,dark){o.userData.vd=dark;VIS.push(o);return o;}
+function visAdd(o,dark,tone){o.userData.vd=dark;o.userData.tone=tone||[1,1,1];VIS.push(o);return o;}
 function visTick(){
+  LOD.uF.value=renderer.domElement.height/(2*Math.tan(camera.fov*Math.PI/360));
   const y=(controls.target.y-camera.position.y)/(camera.position.distanceTo(controls.target)||1), k=Math.min(1,Math.max(0,(y+.34)/.26));   // 0 내려다봄 → 1 수평·올려다봄
   if(VIS.k!=null&&Math.abs(k-VIS.k)<.02&&VIS.n===VIS.length)return;VIS.k=k;
-  for(let i=VIS.length-1;i>=0;i--){const o=VIS[i];let p=o;while(p.parent)p=p.parent;if(p!==scene){VIS.splice(i,1);continue;}const v=1-(1-o.userData.vd)*k;o.material.color.setRGB(v,v,v);}
+  for(let i=VIS.length-1;i>=0;i--){const o=VIS[i];let p=o;while(p.parent)p=p.parent;if(p!==scene){VIS.splice(i,1);continue;}const v=1-(1-o.userData.vd)*k;const q=o.userData.tone;o.material.color.setRGB(v*q[0],v*q[1],v*q[2]);}
   VIS.n=VIS.length;
 }
 const greyC=(r,g,b)=>Math.max(r,g,b)-Math.min(r,g,b)<.09&&Math.max(r,g,b)<.8;
 // 철탑 뼈대 선: 회색 부재는 밝게, 자세한 모형이 따로 있으면 기둥·완금 같은 굵은 부재만 그려 덩어리로 안 보이게
 function rxLine(pos,col,main){
-  const P=[],C=[];for(let i=0;i+5<pos.length;i+=6){const dx=pos[i+3]-pos[i],dy=pos[i+4]-pos[i+1],dz=pos[i+5]-pos[i+2],L=Math.hypot(dx,dy,dz)||1,u=Math.abs(dy)/L,leg=u>.93;
-    if(main&&!(leg||u<.12&&L>2.2))continue;for(let k=0;k<6;k++)P.push(pos[i+k]);const g=greyC(col[i],col[i+1],col[i+2]),b=leg?1:.80;for(let k=0;k<2;k++)g?C.push(.95*b,.98*b,b):C.push(col[i],col[i+1],col[i+2]);}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));return visAdd(new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true})),.26);
+  const P=[],C=[],S=P.sp=[];for(let i=0;i+5<pos.length;i+=6){const dx=pos[i+3]-pos[i],dy=pos[i+4]-pos[i+1],dz=pos[i+5]-pos[i+2],L=Math.hypot(dx,dy,dz)||1,u=Math.abs(dy)/L,leg=u>.93;
+    if(main&&!(leg||u<.12&&L>2.2))continue;S.push(...(leg||u<.12&&L>2.2?[1e6,1e6]:[Math.min(L,3)*.5,Math.min(L,3)*.5]));for(let k=0;k<6;k++)P.push(pos[i+k]);const g=greyC(col[i],col[i+1],col[i+2]),b=leg?1:.80;for(let k=0;k<2;k++)g?C.push(.76*b,.80*b,.82*b):C.push(col[i],col[i+1],col[i+2]);}
+  const g=lodGeo(P);g.setAttribute('color',new T.Float32BufferAttribute(C,3));return visAdd(new T.LineSegments(g,lodMat({vertexColors:true})),.32);
 }
 function rxHide(t){
   const im=world&&world.userData.stIM;if(!im)return;const u=im.userData;
@@ -1803,10 +1825,12 @@ function buildAll(){
       if(drawn.has(k)){const cs=drawn.get(k);if(!cs.list.includes(lc))cs.list.push(lc);continue;}
       drawn.set(k,{a,b,list:[lc]});
       if(a.d&&a.d.ug)continue;   // v21.74: 지중 구간은 전선 안 그림
-      Object.keys(a.attach||{}).filter(q=>b.attach&&b.attach[q]).map(q=>[q,q]).concat(a.attach&&b.attach?gwPairs(a,b):[]).forEach(([q,qb])=>{
+      const KP=Object.keys(a.attach||{}).filter(q=>b.attach&&b.attach[q]).map(q=>[q,q]).concat(a.attach&&b.attach?gwPairs(a,b):[]), KS=spanSp(KP.map(([q,qb])=>[a.attach[q].fwd,b.attach[qb].back]));
+      KP.forEach(([q,qb],ki)=>{
         const A=a.attach[q].fwd, Q=b.attach[qb].back, isG=a.attach[q].gw, arr=isG?gwA:ph;
         const sp=Math.hypot(Q[0]-A[0],Q[2]-A[2]), sag=sp*sp*.000075*(isG?.8:1); let pv=null;
         for(let s=0;s<=16;s++){const u=s/16,p=[A[0]+(Q[0]-A[0])*u,A[1]+(Q[1]-A[1])*u-sag*4*u*(1-u),A[2]+(Q[2]-A[2])*u];if(pv)arr.push(...pv,...p);pv=p;}
+        spFill(arr,KS[ki]);
       });
     }
     // 선로 이름표: 가운데 철탑 위 (병가 철탑이면 조금 옆으로)
@@ -1820,7 +1844,7 @@ function buildAll(){
   {const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));world.add(rxLine(pos,col,pos.length/6<=45000));rxSteel(pos,col);}
   {const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(ring,3));g.setAttribute('color',new T.Float32BufferAttribute(ringC,3));world.add(new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true})));}
   {const mk=(arr,color)=>{const gg=new T.BufferGeometry();gg.setAttribute('position',new T.Float32BufferAttribute(arr,3));return new T.LineSegments(gg,new T.LineBasicMaterial({color}));};
-   const wires=new T.Group();wires.add(visAdd(mk(ph,new T.Color(0xffffff)),.22));if(gwA.length)wires.add(visAdd(mk(gwA,new T.Color(0xffffff)),.3));wires.visible=showWires;world.add(wires);world.userData.wires=wires;}
+   const wires=new T.Group();wires.add(wireMk(ph,.29));if(gwA.length)wires.add(wireMk(gwA,.38));wires.visible=showWires;world.add(wires);world.userData.wires=wires;}
   patchBack(keepP);
   scene.add(world); try{lot3Redraw();}catch(e){} try{faultRedraw();}catch(e){if(FAULT)say('고장점 그리기 오류 (화면 캡처해 주세요): '+(e&&e.message||e),true);}  /* v21.98 */
   towers=all; pathInfo=null; strobes=[];
@@ -2053,15 +2077,16 @@ function build(){
     let midY=0,cnt=0;
     // v17: 회선 수가 다른 철탑 사이(2회선↔4회선)는 양쪽에 다 있는 회선만 이음
     if(l.towers[i].ug){ugSeg.push(towers[i].x,towers[i].y+.6,towers[i].z,towers[i+1].x,towers[i+1].y+.6,towers[i+1].z);}   // v21.74: 지중(케이블) 구간 — 전선 대신 땅에 점선
-    else Object.keys(towers[i].attach).filter(k=>towers[i+1].attach[k]).map(k=>[k,k]).concat(gwPairs(towers[i],towers[i+1])).forEach(([key,kb])=>{
+    else{const KP=Object.keys(towers[i].attach).filter(k=>towers[i+1].attach[k]).map(k=>[k,k]).concat(gwPairs(towers[i],towers[i+1])), KS=spanSp(KP.map(([k,kb])=>[towers[i].attach[k].fwd,towers[i+1].attach[kb].back]));
+    KP.forEach(([key,kb],ki)=>{
       const A=towers[i].attach[key].fwd, Q=towers[i+1].attach[kb].back, isG=towers[i].attach[key].gw;
       const span=Math.hypot(Q[0]-A[0],Q[2]-A[2]), sag=span*span*.000075*(isG?.8:1), arr=isG?(wireOfKey(l,key)==='OPGW'?op:gw):ph;
       const at=u=>[A[0]+(Q[0]-A[0])*u,A[1]+(Q[1]-A[1])*u-sag*4*u*(1-u),A[2]+(Q[2]-A[2])*u];
       // 다도체: 345kV 4도체, 765kV 6도체 (전력선만)
       const nb=isG?1:bunOf(l), hx=(Q[0]-A[0])/(span||1), hz=(Q[2]-A[2])/(span||1), sxv=-hz, szv=hx;
       const offs=nb===1?[[0,0]]:nb===2?[[-.2,0],[.2,0]]:nb===4?[[-.25,.25],[.25,.25],[.25,-.25],[-.25,-.25]]:[0,1,2,3,4,5].map(k=>[Math.cos(k/6*Math.PI*2)*.45,Math.sin(k/6*Math.PI*2)*.45]);
-      offs.forEach(([os,oy])=>{let pv=null;for(let s2=0;s2<=24;s2++){const p=at(s2/24);p[0]+=sxv*os;p[1]+=oy;p[2]+=szv*os;if(pv)arr.push(...pv,...p);pv=p;}});
-      if(nb>1){const ns=Math.max(2,Math.round(span/60));for(let k=1;k<ns;k++){const c=at(k/ns);for(let j=0;j<offs.length;j++){const a1=offs[j],b1=offs[(j+1)%offs.length];arr.push(c[0]+sxv*a1[0],c[1]+a1[1],c[2]+szv*a1[0],c[0]+sxv*b1[0],c[1]+b1[1],c[2]+szv*b1[0]);}}}
+      offs.forEach(([os,oy],oi)=>{let pv=null;for(let s2=0;s2<=24;s2++){const p=at(s2/24);p[0]+=sxv*os;p[1]+=oy;p[2]+=szv*os;if(pv)arr.push(...pv,...p);pv=p;}spFill(arr,oi?.4:arr===op?1e6:KS[ki]);});
+      if(nb>1){const ns=Math.max(2,Math.round(span/60));for(let k=1;k<ns;k++){const c=at(k/ns);for(let j=0;j<offs.length;j++){const a1=offs[j],b1=offs[(j+1)%offs.length];arr.push(c[0]+sxv*a1[0],c[1]+a1[1],c[2]+szv*a1[0],c[0]+sxv*b1[0],c[1]+b1[1],c[2]+szv*b1[0]);}}spFill(arr,.4);}
       // 댐퍼: 철탑 가까이 (입력한 댐퍼 수량이 있을 때)
       const wt=isG?wireOfKey(l,key):'P';
       const dmpN=(d,side)=>wt==='P'?(+d['dmpP'+side]||0):wt==='OPGW'?(+d['dmpOP'+side]||0):(+d['dmpGW'+side]||0);
@@ -2072,13 +2097,13 @@ function build(){
       {const o0=offs[0]||[0,0],rec=(tw,nn,from)=>{if(nn>0)(tw.fitDmp||(tw.fitDmp=[])).push({n:nn,A,Q,sag,span,from,o:[sxv*o0[0],o0[1],szv*o0[0]],isG});};
        rec(towers[i],dmpN(l.towers[i],'L'),0);rec(towers[i+1],dmpN(l.towers[i+1],'S'),1);}
       if(!isG){midY+=(A[1]+Q[1])/2-sag;cnt++;}
-    });
+    });}
     spans.push({i,x:(towers[i].x+towers[i+1].x)/2,z:(towers[i].z+towers[i+1].z)/2,h:HD[i],y:cnt?midY/cnt:(towers[i].y+towers[i+1].y)/2+Math.min(HD[i]||30,towers[i].H),len:Math.hypot(towers[i+1].x-towers[i].x,towers[i+1].z-towers[i].z),tags:[]});
   }
   if(n>1){
     const mk=(arr,color)=>{const gg=new T.BufferGeometry();gg.setAttribute('position',new T.Float32BufferAttribute(arr,3));return new T.LineSegments(gg,new T.LineBasicMaterial({color}));};
     if(ugSeg.length){const ug=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(ugSeg,3)),new T.LineDashedMaterial({color:0xd97706,dashSize:8,gapSize:6}));ug.computeLineDistances();world.add(ug);}
-    const wires=new T.Group(); wires.add(visAdd(mk(ph,new T.Color(0xffffff)),.22)); if(gw.length)wires.add(visAdd(mk(gw,new T.Color(0xffffff)),.3)); if(op.length)wires.add(mk(op,OPGW_C)); wires.visible=showWires; world.add(wires); world.userData.wires=wires;
+    const wires=new T.Group(); wires.add(wireMk(ph,.29)); if(gw.length)wires.add(wireMk(gw,.38)); if(op.length){const c=OPGW_C;wires.add(new T.LineSegments(lodGeo(op),lodMat({color:c})));} wires.visible=showWires; world.add(wires); world.userData.wires=wires;
     // 항공장애표시구: 가공지선에 주황·백색 번갈아 설치
     const ballGrp=new T.Group(); ballGrp.visible=pickKey==='ball'; world.add(ballGrp); world.userData.balls=ballGrp;
     const ballG=new T.SphereGeometry(1.4,12,10), mO=new T.MeshLambertMaterial({color:0xe2581b}), mW=new T.MeshLambertMaterial({color:0xf2f2ee});
