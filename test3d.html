@@ -456,7 +456,7 @@ body.split .ledger{left:auto;width:var(--pw);border-left:2px solid var(--accent)
 </div>
 
 <script>/* 테스트판: 실제 자료는 보기만 하고 서버에 아무것도 쓰지 않음. 휴대폰 저장칸도 실제 앱과 따로 */
-(()=>{window.__TEST3D=1;const P='t3d:',R=window.localStorage,keep=k=>/^sb-/.test(k);
+(()=>{window.__TEST3D=1;const P='t3d:',R=window.localStorage,keep=k=>/^sb-|^tower3d-auth/.test(k);
 try{const o={getItem:k=>R.getItem(keep(k)?k:P+k),setItem:(k,v)=>R.setItem(keep(k)?k:P+k,v),removeItem:k=>R.removeItem(keep(k)?k:P+k),clear(){},key:i=>R.key(i),get length(){return R.length;}};Object.defineProperty(window,'localStorage',{value:o,configurable:true});}catch(e){}
 try{const op=IDBFactory.prototype.open;IDBFactory.prototype.open=function(n,v){return v===undefined?op.call(this,P+n):op.call(this,P+n,v);};}catch(e){}
 const f=window.fetch.bind(window);window.fetch=(u,o)=>{const url=typeof u==='string'?u:(u&&u.url)||String(u),m=((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
